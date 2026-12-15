@@ -1,0 +1,20 @@
+# Local data and model outputs (download IBTrACS separately)
+ibtracs*.csv
+*.nc
+*.rds
+*.RData
+*.Rhistory
+output/
+data/*
+!data/README.md
+archive/
+
+# Reference PDFs are not redistributed with the code
+*.pdf
+*.zip
+
+# RStudio / editor files
+.Rproj.user/
+.Rproj
+.vscode/
+*.log
