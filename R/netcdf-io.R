@@ -43,6 +43,8 @@ write_simulation_netcdf <- function(tracks, path, variables, meta = list()) {
                longname = "Maximum sustained wind speed", prec = "float"),
     pres = list(field = "PRS", units = "hPa",
                 longname = "Minimum sea level pressure", prec = "float"),
+    rmw = list(field = "RMW", units = "nmile",
+               longname = "Radius of maximum wind", prec = "integer"),
     spd = list(field = "SPD", units = "knots",
                longname = "Storm translation speed", prec = "float"),
     dir = list(field = "DIR", units = "degrees",
@@ -55,6 +57,13 @@ write_simulation_netcdf <- function(tracks, path, variables, meta = list()) {
   if (!has_pressure || !"PRS" %in% variables) {
     # Pressure was not part of the fitted MFPCA model.
     var_specs$pres <- NULL
+  }
+  has_rmw <- any(vapply(tracks, function(d) {
+    "RMW" %in% names(d) && any(!is.na(d$RMW))
+  }, logical(1)))
+  if (!has_rmw || !"RMW" %in% variables) {
+    # RMW was not part of the fitted MFPCA model.
+    var_specs$rmw <- NULL
   }
 
   vars <- list(sid)

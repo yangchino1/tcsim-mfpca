@@ -1,5 +1,7 @@
 # TCsim: full-track tropical cyclone simulation with MFPCA
 
+**English** | [简体中文](README.zh-CN.md)
+
 This repository implements the multivariate functional principal component
 analysis (MFPCA) full-track simulation of
 
@@ -10,8 +12,9 @@ analysis (MFPCA) full-track simulation of
 
 Each storm is represented by element functions along its lifetime (longitude,
 latitude, maximum wind speed, minimum pressure when available, sine/cosine of
-the day of year, zonal/meridional translation components, and relative
-lifetime). MFPCA gives a finite-dimensional Karhunen–Loève representation. The
+the day of year, zonal/meridional translation components, relative lifetime,
+and optionally the radius of maximum wind). MFPCA gives a finite-dimensional
+Karhunen–Loève representation. The
 first `d` scores are a fixed effect taken from a historical storm and the
 remaining scores are random normal effects. Annual storm counts are drawn from
 a Conway–Maxwell–Poisson (CMP) regression, and simulated tracks are
@@ -85,14 +88,14 @@ supported. The basin is selected by the first two letters of `USA_ATCF_ID`
 (the IBTrACS ATCF identifier); the `USA_AGENCY` values in IBTrACS are used to
 verify that a basin belongs to this coverage.
 
-| Basin | ATCF prefix | USA archives in IBTrACS | `USA_AGENCY` values | Complete `USA_PRES` from |
-|---|---|---|---|---|
-| North Atlantic | `AL` | HURDAT2 | `hurdat_atl` | 1992 |
-| Eastern North Pacific | `EP` | HURDAT2 / JTWC | `hurdat_epa`, `jtwc_ep` | 2001 |
-| Central North Pacific | `CP` | HURDAT2 / JTWC | `hurdat_epa`, `jtwc_cp` | 2001 |
-| Western North Pacific | `WP` | JTWC | `jtwc_wp` | 2002 |
-| North Indian Ocean | `IO` | JTWC | `jtwc_io` | 2002 |
-| Southern Hemisphere | `SH` | JTWC | `jtwc_sh` | 2002 |
+| Basin | ATCF prefix | USA archives in IBTrACS | `USA_AGENCY` values | Complete `USA_PRES` from | `USA_RMW` from |
+|---|---|---|---|---|---|
+| North Atlantic | `AL` | HURDAT2 | `hurdat_atl` | 1992 | 2001 |
+| Eastern North Pacific | `EP` | HURDAT2 / JTWC | `hurdat_epa`, `jtwc_ep` | 2001 | 2001 |
+| Central North Pacific | `CP` | HURDAT2 / JTWC | `hurdat_epa`, `jtwc_cp` | 2001 | 2001 |
+| Western North Pacific | `WP` | JTWC | `jtwc_wp` | 2002 | 2001 |
+| North Indian Ocean | `IO` | JTWC | `jtwc_io` | 2002 | 2001 |
+| Southern Hemisphere | `SH` | JTWC | `jtwc_sh` | 2002 | 2002 |
 
 The first season with complete `USA_PRES` coverage is taken from the v04r01
 file (6-hourly main-track records, issue of April 2025). Basins outside this
@@ -116,6 +119,40 @@ Thus the default AL run from 2001 includes pressure, while the default WP run
 from 2001 has eight element functions and no pressure. To include WP pressure,
 use `--season_start=2002` (or later) with `--use_pressure=TRUE`.
 
+### Radius of maximum wind (`RMW`) policy
+
+`USA_RMW` is available as an optional MFPCA variable; it is **off by default**
+(`use_rmw = FALSE`). `USA_RMW` is measured in nautical miles and is available
+only for periods with USA pressure data, but it is missing more often. The first
+season with usable `USA_RMW` is listed in the basin table above. If
+`use_rmw = TRUE`, `season_start` must be at or after that season; otherwise the
+code stops and asks for a later start or `use_rmw = FALSE`.
+
+When RMW is included:
+
+* Missing RMW values are imputed together with the other numeric model
+  variables. Imputation uses `mice` with `method = "rf"`, `m` imputations
+  (default 5), and averages all completed data sets; the highest-wind and
+  pressure (when included) variables are predictors, which captures the
+  generally inverse RMW–wind relationship.
+* After lysis, shorter tracks are padded with `rmw_fill`. By default this is
+  `"last"`: each storm's final observed (or imputed) RMW is carried forward, so
+  no common upper value is imposed on all storms. A fixed value in nmile (for
+  example `1000`) remains available. This reflects the tendency for the radius
+  to grow as a storm weakens and the track ends.
+* Simulated RMW is rounded to the nearest integer and bounded below by
+  `rmw_min` (default 5 nmile) to avoid nonphysical negative radii. The output
+  variable `rmw` is written in nmile. RMW is omitted from the NetCDF output
+  when it is not included in the model.
+
+Typical commands:
+
+```r
+Rscript bt_sim.R --use_rmw=TRUE
+Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=last --impute_m=5
+Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=1000 --impute_m=5
+```
+
 ## Temporal resolution
 
 `time_resolution` selects 3 or 6 hourly records; the default is 6. In IBTrACS,
@@ -138,7 +175,8 @@ Rscript bt_sim.R
 ```
 
 The default output is `output/tc_sim_AL_6h.nc` (basin and resolution in the
-file name). Examples:
+file name; if RMW is included the suffix is `_rmw`, e.g.
+`output/tc_sim_AL_6h_rmw.nc`). Examples:
 
 ```r
 # 100-year test, 20 ladle bootstrap replicates
@@ -152,29 +190,47 @@ Rscript bt_sim.R --basin=WP --season_start=1980 --season_end=2018 --use_pressure
 
 # Western North Pacific with pressure from 2002 onward
 Rscript bt_sim.R --basin=WP --season_start=2002 --use_pressure=TRUE
+
+# Optional radius of maximum wind (USA_RMW)
+Rscript bt_sim.R --basin=AL --use_rmw=TRUE
 ```
 
 ## Command-line options
 
-| Option | Meaning |
-|---|---|
-| `--input=PATH` | IBTrACS CSV path |
-| `--output=PATH` | NetCDF output path (default `output/tc_sim_<BASIN>_<res>h.nc`) |
-| `--basin=AL` | Basin prefix: `AL`, `EP`, `CP`, `WP`, `IO`, `SH` |
-| `--season_start=2001` | First season |
-| `--season_end=2025` | Last season (default: latest available) |
-| `--use_pressure=TRUE` | Include/require `PRS` (`FALSE` excludes it; unset = automatic) |
-| `--time_resolution=6` | 3 or 6 hourly records |
-| `--nyears=1000` | Number of simulated years |
-| `--nboot=206` | Ladle bootstrap replicates (default `floor(n / 2)`) |
-| `--p=rank` | Ladle `p` rule: `rank` (default) or `basis` |
-| `--fixed_rank=14` | Override the ladle estimate of `d` |
-| `--seed=7654321` | Reset imputation, ladle, occurrence, and simulation seeds |
-| `--no_impute=TRUE` | Fail instead of imputing missing values |
-| `--diagnostics=FALSE` | Do not write diagnostics |
-| `--plot_ladle=FALSE` | Do not write the ladle plot |
-| `--save_model=FALSE` | Do not write the fitted model RDS |
-| `--verbose=FALSE` | Suppress progress messages |
+The values in the Option column are examples; omitting an option uses the
+default value in the Default column (which matches `default_config()` in
+`R/config.R`).
+
+| Option (example) | Default | Meaning |
+|---|---|---|
+| `--input=PATH` | `ibtracs.since1980.list.v04r01.csv` | IBTrACS CSV path |
+| `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw].nc` | NetCDF output path |
+| `--basin=AL` | `AL` | Basin prefix: `AL`, `EP`, `CP`, `WP`, `IO`, `SH` |
+| `--season_start=2001` | `2001` | First season |
+| `--season_end=2025` | `NULL` (latest available) | Last season |
+| `--use_pressure=TRUE` | `NULL` (automatic) | Include/require `PRS` (`FALSE` excludes it) |
+| `--use_rmw=TRUE` | `FALSE` | Include `USA_RMW` as an MFPCA variable |
+| `--time_resolution=6` | `6` | 3 or 6 hourly records |
+| `--min_track_length=2` | `2` | Minimum observed-track records after first valid wind |
+| `--min_segment_length=2` | `2` | Minimum number of records in a simulated segment |
+| `--nyears=1000` | `1000` | Number of simulated years |
+| `--nboot=206` | `NULL` (current sample: 206) | Ladle bootstrap replicates (`floor(n / 2)`) |
+| `--p=rank` | `rank` | Ladle `p` rule: `rank` or `basis` |
+| `--fixed_rank=14` | `NULL` (ladle estimate) | Override the ladle estimate of `d` |
+| `--impute_m=5` | `5` | Number of mice imputations; all are averaged |
+| `--pressure_fill=auto` | `NULL` (`auto`) | Post-lysis pressure: basin maximum or hPa value |
+| `--rmw_fill=last` | `last` | Post-lysis RMW padding: `last` or a number in nmile |
+| `--rmw_min=5` | `5` | Minimum simulated RMW in nmile |
+| `--seed=7654321` | component-specific (see below) | Reset imputation, ladle, occurrence, and simulation seeds |
+| `--no_impute=TRUE` | `FALSE` | Disable imputation and fail if missing values remain |
+| `--diagnostics=FALSE` | `TRUE` | Disable diagnostics output |
+| `--plot_ladle=FALSE` | `TRUE` | Disable the ladle plot |
+| `--save_model=FALSE` | `TRUE` | Disable the fitted model RDS |
+| `--verbose=FALSE` | `TRUE` | Disable progress messages |
+
+The individual default seeds are `1234567` for imputation, `7654321` for the
+ladle bootstrap, `2345678` for the occurrence simulation, and `7654321` for
+the track simulation. Passing `--seed` sets all four to the same value.
 
 Relative paths are resolved relative to the directory containing `bt_sim.R`.
 The full configuration is in `R/config.R`.
@@ -193,11 +249,20 @@ storm identifier:
 | `lon`, `lat` | degrees | Centre coordinates |
 | `mws` | knots | Maximum sustained wind speed |
 | `pres` | hPa | Minimum sea-level pressure (omitted if `PRS` is not modelled) |
+| `rmw` | nmile | Radius of maximum wind, integer (omitted if `RMW` is not modelled) |
 | `spd` | knots | Storm translation speed |
 | `dir` | degrees | Storm translation direction (clockwise from north) |
 
-For output `output/tc_sim_AL_6h.nc`, the diagnostic files in the same directory
-are prefixed with `tc_sim_AL_6h`: `_ladle_curve.csv`, `_model_summary.txt`,
+Simulated segments shorter than `min_segment_length` (default 2 records) are
+dropped. Speed uses forward/backward differences at the first/last record and
+centred differences in the interior; direction is computed toward the next
+record, except the last record, which uses a backward difference from the
+previous record. A two-record segment therefore has complete speed and
+direction. This is a separate setting from the observed-track
+`min_track_length`.
+
+For output `output/tc_sim_AL_6h.nc` (or `..._rmw.nc`), the diagnostic files in
+the same directory are prefixed with the output stem: `_ladle_curve.csv`, `_model_summary.txt`,
 `_sessionInfo.txt`, `_ladle_plot.png`, and (by default) `_model.rds`. The model
 RDS is needed by the track-comparison plotting script.
 
@@ -206,7 +271,7 @@ RDS is needed by the track-comparison plotting script.
 The repository includes a Figure 3-style plotting program. It overlays observed
 best tracks (red) with fitted tracks (blue, top panel) and with simulated tracks
 (blue, bottom panel). The simulation and model files are read from
-`output/tc_sim_<BASIN>_<res>h.nc` and `output/tc_sim_<BASIN>_<res>h_model.rds`.
+`output/tc_sim_<BASIN>_<res>h[_rmw].nc` and the corresponding `_model.rds`.
 
 ```r
 # AL comparison figure (uses saved model and simulation)
@@ -217,6 +282,9 @@ Rscript scripts/plot_fig3.R --basin=WP
 
 # both basins
 Rscript scripts/plot_fig3.R --basin=all
+
+# a model that included RMW
+Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE
 ```
 
 The program writes `figures/fig3_AL.png` and `figures/fig3_WP.png`. The axes
@@ -248,11 +316,19 @@ choices explicit and configurable:
   omitted. The paper used pressure for AL and excluded it for WP.
 * **Temporal resolution.** Both 6-hourly (default) and interpolated 3-hourly
   records are supported. The paper used 6-hourly data.
+* **Radius of maximum wind.** `USA_RMW` is an optional MFPCA variable, off by
+  default. When enabled, missing values are multiply imputed with all mice
+  imputations averaged, and post-lysis padding uses each storm's final RMW by
+  default (`rmw_fill = "last"`); a fixed radius can also be specified. Simulated
+  RMW is written as an integer.
 * **LMI threshold.** The text threshold of 34 kt is implemented as 35 kt because
   USA winds and simulated MWS are multiples of 5 kt; `lmi_threshold` is
   configurable.
-* **Post-lysis pressure.** Pressure after lysis is 1021.36 hPa (Knaff–Zehr MSLP),
-  matching the paper.
+* **Post-lysis pressure.** Pressure after lysis is, by default, the maximum
+  imputed `USA_PRES` in the basin's modelling sample; it can be overridden with
+  `pressure_fill` (or `--pressure_fill`). The paper used 1021.36 hPa from the
+  Knaff–Zehr wind–pressure relationship. For the current samples, the basin
+  maxima are AL 1024, EP 1021, CP 1018 and WP/IO/SH 1014 hPa.
 * **Occurrence sample.** Annual counts are computed from the same LMI-filtered
   track sample and include zero-count seasons.
 * **Date post-processing.** The paper notes that inverse-trigonometric dates
@@ -282,6 +358,25 @@ sample size, not to a different method. On the WP sample (2001–2025, 609
 storms, eight element functions, rank 402), 304 bootstrap replicates give
 `d = 21`; the paper's 1980–2018 WP sample (1,035 storms) reports `d = 22`.
 
+An AL run with RMW included uses ten element functions (`M+ = 980`, rank 411),
+the default per-storm `rmw_fill = "last"`, automatic `pressure_fill` (1024 hPa),
+`m = 5` imputations and 206 bootstrap replicates. It gives `d = 15` and the
+simulated RMW distribution is close to the observations:
+
+| RMW statistic | Observed | Simulated |
+|---|---:|---:|
+| median | 40 | 45 |
+| 90th percentile | 90 | 86 |
+| 99th percentile | 150 | 138 |
+| maximum | 400 | 362 |
+| records > 400 nmile | 0 | 0 |
+
+The correlation between simulated `mws` and `rmw` is -0.35, compared with -0.42
+in the observations. An earlier sensitivity test with a fixed `rmw_fill = 1000`
+produced a much heavier tail (maximum 1447 nmile and 13.7% of records above
+400 nmile) and is not the default; a fixed `rmw_fill` remains available for
+sensitivity tests.
+
 The helper tests are:
 
 ```r
@@ -290,9 +385,14 @@ Rscript tests/test-helpers.R
 
 ## Limitations
 
-* Single random-forest imputation is a pragmatic choice for missing values;
-  for basins with substantial missing pressure or wind, multiple imputation or
-  a temporal model would be preferable.
+* Random-forest multiple imputation with averaged completed data sets is a
+  pragmatic choice for missing values; the averaging preserves a single
+  completed data set for MFPCA but does not propagate imputation uncertainty
+  through the principal-component or order-selection steps.
+* The optional RMW variable is sensitive to the post-lysis padding. The default
+  per-storm `"last"` padding reproduces the observed RMW distribution well on
+  the current AL sample, but a fixed value such as 1000 nmile can produce a
+  substantially heavier tail; treat fixed-value RMW runs as sensitivity tests.
 * The ladle choice `p = "rank"` versus `p = "basis"` is a finite-sample
   sensitivity choice. `p = "basis"` can place the minimum at the upper search
   boundary for the current sample; the default follows the nonzero-eigenvalue

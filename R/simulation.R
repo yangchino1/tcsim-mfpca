@@ -17,8 +17,10 @@ round_to_step <- function(x, step) {
 }
 
 # Translation speed (kt) and direction (degrees clockwise from north) from
-# consecutive positions.  Speed is a centred difference over 2 * dt hours;
-# single-point tracks return NA.
+# consecutive positions.  Interior speeds are centred differences; the first
+# and last speeds use forward and backward differences.  Directions use the
+# next point, except the last point, which uses the previous point (backward
+# difference) so that a two-record track has complete speed and direction.
 compute_motion <- function(lon, lat, dt = 6) {
   n <- length(lon)
   if (n < 2L) {
@@ -32,20 +34,22 @@ compute_motion <- function(lon, lat, dt = 6) {
   p2 <- cbind(lon_w[-1L], lat[-1L])
   dis <- geosphere::distGeo(p1, p2)          # metres
   spd <- numeric(n)
-  spd[1L] <- 2 * dis[1L]
-  spd[n] <- 2 * dis[n - 1L]
+  spd[1L] <- dis[1L]                         # forward difference
+  spd[n] <- dis[n - 1L]                      # backward difference
   if (n > 2L) {
-    spd[2L:(n - 1L)] <- dis[-length(dis)] + dis[-1L]
+    spd[2L:(n - 1L)] <- (dis[-length(dis)] + dis[-1L]) / 2
   }
-  spd <- round(spd / 1852 / (2 * dt))
+  spd <- round(spd / 1852 / dt)
   bea <- geosphere::bearing(p1, p2)
-  dir <- round(c(ifelse(bea >= 0, bea, bea + 360), NA_real_))
+  bea <- ifelse(bea >= 0, bea, bea + 360)
+  dir <- round(c(bea, bea[length(bea)]))
   list(spd = spd, dir = dir)
 }
 
 # Extract contiguous segments with rounded MWS above the minimum and keep only
-# those whose lifetime maximum reaches the LMI threshold.
-extract_segments <- function(lon, lat, mws, prs, dat, spd, dir, cfg) {
+# those whose lifetime maximum reaches the LMI threshold.  RMW is optional and
+# is carried through when present in the fitted model.
+extract_segments <- function(lon, lat, mws, prs, dat, spd, dir, cfg, rmw = NULL) {
   keep <- mws > cfg$simulation$mws_min
   if (!any(keep)) return(list())
   r <- rle(keep)
@@ -53,9 +57,11 @@ extract_segments <- function(lon, lat, mws, prs, dat, spd, dir, cfg) {
   starts <- ends - r$lengths + 1L
   segs <- lapply(which(r$values), function(j) {
     idx <- starts[j]:ends[j]
+    if (length(idx) < cfg$simulation$min_segment_length) return(NULL)
     if (max(mws[idx]) < cfg$lmi_threshold) return(NULL)
     data.frame(
       LON = lon[idx], LAT = lat[idx], MWS = mws[idx], PRS = prs[idx],
+      RMW = if (is.null(rmw)) rep(NA_real_, length(idx)) else rmw[idx],
       DAT = dat[idx], SPD = spd[idx], DIR = dir[idx]
     )
   })
@@ -126,12 +132,17 @@ simulate_one_year <- function(year, no, fit, M, M0, n_hist, fun_mats, mean_mats,
     lat <- vals$LAT[i, ]
     mws <- round_to_step(vals$MWS[i, ], cfg$simulation$mws_round)
     prs <- if ("PRS" %in% names(vals)) round(vals$PRS[i, ]) else rep(NA_real_, N)
+    rmw <- if ("RMW" %in% names(vals)) {
+      pmax(round(vals$RMW[i, ]), cfg$simulation$rmw_min)
+    } else {
+      rep(NA_real_, N)
+    }
     phase <- atan2(vals$SIN[i, ], vals$COS[i, ])
     phase <- ifelse(phase < 0, phase + 2 * pi, phase)
     dat <- round(phase / (2 * pi) * 365)
     motion <- compute_motion(lon, lat, cfg$time_resolution)
     segs <- extract_segments(lon, lat, mws, prs, dat,
-                             motion$spd, motion$dir, cfg)
+                             motion$spd, motion$dir, cfg, rmw = rmw)
     if (length(segs) > 0L) {
       accepted <- c(accepted, segs)
     }

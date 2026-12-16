@@ -8,6 +8,7 @@ run_tc_sim <- function(cfg = default_config()) {
   validate_config(cfg)
   if (is.null(cfg$output_nc)) cfg$output_nc <- default_output_nc(cfg)
   cfg <- apply_pressure_policy(cfg)
+  cfg <- apply_rmw_policy(cfg)
   check_packages(verbose = cfg$verbose)
   variables <- resolve_variables(cfg)
   required_vars <- c("LON", "LAT", "MWS", "SIN", "COS")
@@ -18,7 +19,8 @@ run_tc_sim <- function(cfg = default_config()) {
   log_msg(cfg, "Reading IBTrACS data: ", cfg$input_csv)
   bt <- read_ibtracs(cfg$input_csv)
   log_msg(cfg, "Selecting basin ", cfg$basin, ", ",
-          cfg$season_start, " onward; PRS = ", cfg$use_pressure, " ...")
+          cfg$season_start, " onward; PRS = ", cfg$use_pressure,
+          ", RMW = ", cfg$use_rmw, " ...")
   sel <- select_track_rows(bt, cfg)
   season_end <- attr(sel, "season_end")
   log_msg(cfg, "Preparing storm tracks ...")
@@ -30,11 +32,17 @@ run_tc_sim <- function(cfg = default_config()) {
   if (isTRUE(imp$imputed)) {
     log_msg(cfg, "Imputed ", imp$n_missing,
             " missing values with mice (method = ", cfg$impute$method,
-            ", seed = ", cfg$impute$seed, ").")
+            ", m = ", imp$m, " imputations averaged, seed = ",
+            cfg$impute$seed, ").")
   } else {
     log_msg(cfg, "No missing model values; imputation skipped.")
   }
   tracks <- filter_by_lmi(tracks, cfg)
+  cfg <- resolve_pressure_fill(cfg, tracks, variables)
+  if ("PRS" %in% variables) {
+    log_msg(cfg, "Post-lysis PRS fill: ",
+            signif(cfg$simulation$pressure_fill, 5), " hPa.")
+  }
 
   log_msg(cfg, "Padding tracks and building MFPCA matrices ...")
   built <- build_padded_matrices(tracks, variables, cfg)
@@ -128,6 +136,12 @@ run_tc_sim <- function(cfg = default_config()) {
       paste("Model sample size:", n),
       paste("Maximum lifetime (6-hourly records):", N),
       paste("Variables:", paste(variables, collapse = ", ")),
+      paste("Post-lysis PRS fill:",
+            if ("PRS" %in% variables) {
+              paste(cfg$simulation$pressure_fill, "hPa")
+            } else {
+              "not used"
+            }),
       paste("MFPCA covariance rank:", rank),
       paste("Total basis dimension M+:", rank_fit$p_basis),
       paste("Ladle p:", ladle$p, " r:", ladle$r, " nboot:", ladle$nboot,
@@ -139,6 +153,18 @@ run_tc_sim <- function(cfg = default_config()) {
       paste("Simulated years:", cfg$simulation$nyears,
             " seed:", cfg$simulation$seed),
       paste("Fixed-effect rank used:", M0),
+      paste("Minimum simulated segment length:",
+            cfg$simulation$min_segment_length),
+      paste("Post-lysis RMW fill:",
+            if ("RMW" %in% variables) {
+              if (is.character(cfg$simulation$rmw_fill)) {
+                "last observed RMW"
+              } else {
+                paste(cfg$simulation$rmw_fill, "nmile")
+              }
+            } else {
+              "not used"
+            }),
       paste("Total simulated tracks:", length(tracks_sim)),
       paste("NetCDF output:", cfg$output_nc)
     )

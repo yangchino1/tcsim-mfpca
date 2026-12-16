@@ -30,7 +30,7 @@ select_track_rows <- function(bt, cfg) {
   info <- basin_info(cfg$basin)
   required <- c("TRACK_TYPE", "USA_ATCF_ID", "SEASON", "ISO_TIME", "LON", "LAT",
                 "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR",
-                "USA_AGENCY")
+                "USA_AGENCY", if (isTRUE(cfg$use_rmw)) "USA_RMW")
   missing <- setdiff(required, names(bt))
   if (length(missing) > 0L) {
     stop("The IBTrACS file is missing required columns: ",
@@ -64,10 +64,11 @@ select_track_rows <- function(bt, cfg) {
     stop("No 6-hourly main-track records were found for basin ", cfg$basin,
          " in ", cfg$season_start, "-", season_end, ".")
   }
-  sel <- bt[keep, c("USA_ATCF_ID", "SEASON", "ISO_TIME", "LAT", "LON",
-                    "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR",
-                    "USA_AGENCY"),
-            drop = FALSE]
+  sel_cols <- c("USA_ATCF_ID", "SEASON", "ISO_TIME", "LAT", "LON",
+                "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR",
+                "USA_AGENCY")
+  if (isTRUE(cfg$use_rmw)) sel_cols <- c(sel_cols, "USA_RMW")
+  sel <- bt[keep, sel_cols, drop = FALSE]
   sel$DATE <- as.integer(format(sel$ISO_TIME, "%j"))
   rownames(sel) <- NULL
   agencies <- sort(unique(stats::na.omit(sel$USA_AGENCY)))
@@ -121,6 +122,7 @@ prepare_tracks <- function(sel, cfg) {
     d$VY <- d$STORM_SPEED * cos(pi * d$STORM_DIR / 180)
     d$MWS <- d$USA_WIND
     d$PRS <- d$USA_PRES
+    d$RMW <- if ("USA_RMW" %in% names(d)) d$USA_RMW else NA_real_
     out[[id]] <- d
   }
   out <- Filter(Negate(is.null), out)
@@ -136,11 +138,12 @@ prepare_tracks <- function(sel, cfg) {
   combined
 }
 
-# Single random-forest imputation of the numeric model variables.  Identifiers,
+# Random-forest multiple imputation of the numeric model variables.  Identifiers,
 # season labels and time are never imputed; they are used only as predictors.
-# m = 1 is explicit, and imputation is skipped when there is nothing to impute.
+# All m completed data sets are used by averaging their imputed values; the
+# procedure is skipped when there is nothing to impute.
 impute_model_variables <- function(df, variables, cfg) {
-  targets <- intersect(intersect(c("LON", "LAT", "MWS", "PRS", "VX", "VY"),
+  targets <- intersect(intersect(c("LON", "LAT", "MWS", "PRS", "RMW", "VX", "VY"),
                                  variables), names(df))
   if (length(targets) == 0L) {
     return(list(data = df, n_missing = 0L, imputed = FALSE))
@@ -171,7 +174,7 @@ impute_model_variables <- function(df, variables, cfg) {
   }
   args <- list(
     data = dat,
-    m = 1L,
+    m = as.integer(cfg$impute$m),
     method = cfg$impute$method,
     maxit = cfg$impute$maxit,
     seed = cfg$impute$seed,
@@ -181,14 +184,21 @@ impute_model_variables <- function(df, variables, cfg) {
     args$ntree <- cfg$impute$ntree
   }
   imp <- do.call(mice::mice, args)
-  completed <- mice::complete(imp, 1L)
+  completed_list <- lapply(seq_len(imp$m), function(i) mice::complete(imp, i))
+  completed <- completed_list[[1L]]
+  if (length(completed_list) > 1L) {
+    for (nm in names(completed)) {
+      completed[[nm]] <- Reduce(`+`, lapply(completed_list, function(x) x[[nm]])) /
+        length(completed_list)
+    }
+  }
   if (anyNA(completed)) {
     stop("mice returned a data set that still contains missing values.")
   }
   for (nm in names(completed)) {
     df[[nm]] <- completed[[nm]]
   }
-  list(data = df, n_missing = n_missing, imputed = TRUE)
+  list(data = df, n_missing = n_missing, imputed = TRUE, m = imp$m)
 }
 
 # Apply the LMI threshold to the imputed sample and report the number of
@@ -209,11 +219,31 @@ filter_by_lmi <- function(df, cfg) {
   out
 }
 
+# Resolve the post-lysis pressure padding value.  NULL means the maximum
+# imputed PRS in the modelling sample for this basin; a user-supplied numeric
+# value is left unchanged.
+resolve_pressure_fill <- function(cfg, tracks, variables) {
+  if ("PRS" %in% variables && is.null(cfg$simulation$pressure_fill)) {
+    if (!"PRS" %in% names(tracks)) {
+      stop("PRS is in the variable list but no PRS column is present in the tracks.")
+    }
+    value <- max(tracks$PRS, na.rm = TRUE)
+    if (!is.finite(value)) {
+      stop("No finite PRS values are available to define pressure_fill.")
+    }
+    cfg$simulation$pressure_fill <- value
+  }
+  cfg
+}
+
 # Pad every storm to the maximum observed lifetime and return one n x N matrix
 # per variable.  LON, LAT, SIN and COS are held at their final observed value
 # after lysis; MWS, VX and VY are set to zero; PRS is set to the post-lysis
-# MSLP used by Yang et al. (2021); STA is set to one.
+# value resolved by resolve_pressure_fill() (basin maximum by default); RMW is
+# set to its post-lysis fill value (`last` by default, or a fixed radius); STA is
+# set to one.
 build_padded_matrices <- function(tracks, variables, cfg) {
+  cfg <- resolve_pressure_fill(cfg, tracks, variables)
   spl <- split(tracks, tracks$USA_ATCF_ID)
   spl <- spl[order(names(spl))]
   lengths <- vapply(spl, nrow, integer(1))
@@ -222,8 +252,11 @@ build_padded_matrices <- function(tracks, variables, cfg) {
   seasons <- vapply(spl, function(d) as.integer(d$SEASON[1L]), integer(1))
 
   last_value_vars <- c("LON", "LAT", "SIN", "COS")
+  rmw_fill <- cfg$simulation$rmw_fill
+  rmw_last <- is.character(rmw_fill) && identical(tolower(rmw_fill), "last")
   constants <- c(MWS = 0, PRS = cfg$simulation$pressure_fill,
                  VX = 0, VY = 0, STA = 1)
+  if (!rmw_last) constants <- c(constants, RMW = as.numeric(rmw_fill))
   mats <- vector("list", length(variables))
   names(mats) <- variables
   for (v in variables) {
@@ -233,7 +266,8 @@ build_padded_matrices <- function(tracks, variables, cfg) {
     rows <- lapply(spl, function(d) {
       z <- d[[v]]
       a <- length(z)
-      fill <- if (v %in% last_value_vars) z[a] else constants[[v]]
+      fill <- if (v %in% last_value_vars ||
+                  (v == "RMW" && rmw_last)) z[a] else constants[[v]]
       if (is.null(fill)) {
         stop("No padding rule is defined for variable ", v, ".")
       }

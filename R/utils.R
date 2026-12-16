@@ -124,11 +124,38 @@ apply_cli_overrides <- function(cfg, cli) {
       season_start = { cfg$season_start <- as.integer(value); cfg },
       season_end = { cfg$season_end <- as.integer(value); cfg },
       use_pressure = { cfg$use_pressure <- as.logical(value); cfg },
+      use_rmw = { cfg$use_rmw <- as.logical(value); cfg },
       time_resolution = { cfg$time_resolution <- as.integer(value); cfg },
+      min_track_length = {
+        cfg$min_track_length <- as.integer(value)
+        cfg
+      },
       nyears = { cfg$simulation$nyears <- as.integer(value); cfg },
       nboot = { cfg$ladle$nboot <- as.integer(value); cfg },
       p = { cfg$ladle$p <- value; cfg },
       fixed_rank = { cfg$simulation$fixed_rank <- as.integer(value); cfg },
+      min_segment_length = {
+        cfg$simulation$min_segment_length <- as.integer(value)
+        cfg
+      },
+      impute_m = { cfg$impute$m <- as.integer(value); cfg },
+      pressure_fill = {
+        cfg$simulation$pressure_fill <- if (tolower(value) == "auto") {
+          NULL
+        } else {
+          as.numeric(value)
+        }
+        cfg
+      },
+      rmw_fill = {
+        cfg$simulation$rmw_fill <- if (tolower(value) == "last") {
+          "last"
+        } else {
+          as.numeric(value)
+        }
+        cfg
+      },
+      rmw_min = { cfg$simulation$rmw_min <- as.numeric(value); cfg },
       no_impute = { cfg$impute$enabled <- !as.logical(value); cfg },
       diagnostics = { cfg$output$diagnostics <- as.logical(value); cfg },
       plot_ladle = { cfg$output$plot_ladle <- as.logical(value); cfg },

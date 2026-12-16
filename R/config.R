@@ -11,14 +11,15 @@ default_config <- function() {
   list(
     # ---- input / output -------------------------------------------------
     input_csv = "ibtracs.since1980.list.v04r01.csv",
-    output_nc = NULL,        # NULL -> output/tc_sim_<BASIN>_<resolution>h.nc
+    output_nc = NULL,        # NULL -> output/tc_sim_<BASIN>_<resolution>h[_rmw].nc
 
     # ---- study region and sample ---------------------------------------
     basin = "AL",            # ATCF prefix; see basin_coverage_table()
     season_start = 2001L,
     season_end = NULL,       # NULL uses the last available season in the file
     use_pressure = NULL,     # NULL: include PRS only if season_start >= pressure_start
-    variables = NULL,        # NULL -> derived from use_pressure, see resolve_variables()
+    use_rmw = FALSE,         # TRUE: include radius of maximum wind (USA_RMW)
+    variables = NULL,        # NULL -> derived from use_pressure/use_rmw, see resolve_variables()
     lmi_threshold = 35,      # kt; IBTrACS USA winds are multiples of 5 kt
     min_track_length = 2L,   # minimum number of records after genesis
     time_resolution = 6L,    # 3 or 6 hours; 3-hourly data are interpolated
@@ -29,6 +30,7 @@ default_config <- function() {
       method = "rf",
       ntree = 100L,
       maxit = 5L,
+      m = 5L,                  # number of imputations; all are averaged
       seed = 1234567L
     ),
 
@@ -55,8 +57,11 @@ default_config <- function() {
       fixed_rank = NULL,       # NULL -> use the ladle estimate
       mws_min = 10,            # remove points with rounded MWS <= mws_min (kt)
       mws_round = 5,           # round simulated MWS to this multiple (kt)
+      min_segment_length = 2L, # minimum number of records in a simulated segment
       regularize_dates = TRUE, # TRUE -> regular time steps; FALSE -> keep inverse-trigonometric dates
-      pressure_fill = 1021.36  # hPa; MSLP after lysis (Knaff and Zehr, 2007)
+      pressure_fill = NULL,    # NULL -> maximum imputed PRS in the basin sample; numeric allowed
+      rmw_fill = "last",       # "last" or a fixed nmile value (e.g. 1000)
+      rmw_min = 5              # nmile; lower bound for simulated radius
     ),
 
     # ---- output / diagnostics ------------------------------------------
@@ -73,8 +78,9 @@ default_config <- function() {
 # Basin coverage used by the USA fields.  HURDAT2 covers the North Atlantic and
 # eastern/central North Pacific; JTWC covers the western North Pacific, Indian
 # Ocean and Southern Hemisphere.  The basin flag is the first two letters of
-# USA_ATCF_ID.  pressure_start is the first season with complete USA_PRES
-# coverage in IBTrACS v04r01 (6-hourly main tracks; updated April 2025 issue).
+# USA_ATCF_ID.  pressure_start and rmw_start are the first seasons with usable
+# USA_PRES and USA_RMW coverage in IBTrACS v04r01 (6-hourly main tracks; updated
+# April 2025 issue).
 basin_coverage_table <- function() {
   data.frame(
     basin = c("AL", "EP", "CP", "WP", "IO", "SH"),
@@ -83,6 +89,7 @@ basin_coverage_table <- function() {
     usa_agency = c("hurdat_atl", "hurdat_epa, jtwc_ep",
                    "hurdat_epa, jtwc_cp", "jtwc_wp", "jtwc_io", "jtwc_sh"),
     pressure_start = c(1992L, 2001L, 2001L, 2002L, 2002L, 2002L),
+    rmw_start = c(2001L, 2001L, 2001L, 2001L, 2001L, 2002L),
     stringsAsFactors = FALSE
   )
 }
@@ -100,8 +107,9 @@ basin_info <- function(basin) {
 # Default output file name: basin flag and temporal resolution are included.
 default_output_nc <- function(cfg) {
   file.path("output",
-            sprintf("tc_sim_%s_%dh.nc", toupper(cfg$basin),
-                    as.integer(cfg$time_resolution)))
+            sprintf("tc_sim_%s_%dh%s.nc", toupper(cfg$basin),
+                    as.integer(cfg$time_resolution),
+                    if (isTRUE(cfg$use_rmw)) "_rmw" else ""))
 }
 
 # Resolve the pressure policy.  With use_pressure = NULL, PRS is included only
@@ -131,6 +139,20 @@ apply_pressure_policy <- function(cfg, verbose = cfg$verbose) {
   cfg
 }
 
+# RMW is available later than pressure in some basins.  When use_rmw = TRUE,
+# require the requested sample to start at or after the basin's rmw_start.
+apply_rmw_policy <- function(cfg, verbose = cfg$verbose) {
+  cfg$basin <- toupper(cfg$basin)
+  info <- basin_info(cfg$basin)
+  if (isTRUE(cfg$use_rmw) && cfg$season_start < info$rmw_start) {
+    stop("USA_RMW for ", info$basin, " starts in ", info$rmw_start,
+         ", but season_start = ", cfg$season_start,
+         ". Set season_start >= ", info$rmw_start,
+         " or use_rmw = FALSE.")
+  }
+  cfg
+}
+
 # Derive the multivariate functional variables from the configuration.
 resolve_variables <- function(cfg) {
   if (!is.null(cfg$variables)) {
@@ -140,7 +162,7 @@ resolve_variables <- function(cfg) {
     stop("Call apply_pressure_policy() before resolve_variables().")
   }
   c("LON", "LAT", "MWS", if (isTRUE(cfg$use_pressure)) "PRS",
-    "SIN", "COS", "VX", "VY", "STA")
+    if (isTRUE(cfg$use_rmw)) "RMW", "SIN", "COS", "VX", "VY", "STA")
 }
 
 # Basic validation before reading the (large) input file.
@@ -153,6 +175,9 @@ validate_config <- function(cfg) {
   if (!is.numeric(cfg$time_resolution) ||
       !cfg$time_resolution %in% c(3, 6)) {
     stop("cfg$time_resolution must be 3 or 6 hours.")
+  }
+  if (!is.logical(cfg$use_rmw) || length(cfg$use_rmw) != 1L) {
+    stop("cfg$use_rmw must be TRUE or FALSE.")
   }
   if (!is.numeric(cfg$season_start) || length(cfg$season_start) != 1L) {
     stop("cfg$season_start must be a single year.")
@@ -170,6 +195,26 @@ validate_config <- function(cfg) {
   if (!is.numeric(cfg$impute$ntree) || cfg$impute$ntree < 1) {
     stop("cfg$impute$ntree must be positive.")
   }
+  if (!is.numeric(cfg$impute$m) || cfg$impute$m < 1) {
+    stop("cfg$impute$m must be a positive integer.")
+  }
+  if (is.character(cfg$simulation$rmw_fill)) {
+    if (!identical(tolower(cfg$simulation$rmw_fill), "last")) {
+      stop("cfg$simulation$rmw_fill must be a positive number or 'last'.")
+    }
+  } else if (!is.numeric(cfg$simulation$rmw_fill) ||
+             cfg$simulation$rmw_fill <= 0) {
+    stop("cfg$simulation$rmw_fill must be a positive number or 'last'.")
+  }
+  if (!is.numeric(cfg$simulation$rmw_min) ||
+      cfg$simulation$rmw_min < 0) {
+    stop("cfg$simulation$rmw_min must be non-negative.")
+  }
+  if (!is.null(cfg$simulation$pressure_fill) &&
+      (!is.numeric(cfg$simulation$pressure_fill) ||
+       cfg$simulation$pressure_fill <= 0)) {
+    stop("cfg$simulation$pressure_fill must be NULL (automatic) or positive.")
+  }
   if (!is.character(cfg$ladle$p) ||
       !cfg$ladle$p %in% c("basis", "rank")) {
     stop("cfg$ladle$p must be 'basis' or 'rank'.")
@@ -181,6 +226,10 @@ validate_config <- function(cfg) {
       (!is.numeric(cfg$simulation$fixed_rank) ||
        cfg$simulation$fixed_rank < 0)) {
     stop("cfg$simulation$fixed_rank must be NULL or a non-negative integer.")
+  }
+  if (!is.numeric(cfg$simulation$min_segment_length) ||
+      cfg$simulation$min_segment_length < 1) {
+    stop("cfg$simulation$min_segment_length must be a positive integer.")
   }
   invisible(TRUE)
 }

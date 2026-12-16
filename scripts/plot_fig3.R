@@ -8,6 +8,7 @@
 #   Rscript scripts/plot_fig3.R --basin=AL
 #   Rscript scripts/plot_fig3.R --basin=WP
 #   Rscript scripts/plot_fig3.R --basin=all
+#   Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE
 #
 # The script expects the simulation NetCDF and, for the fitted panel, the model
 # RDS written by bt_sim.R (save_model = TRUE, the default).
@@ -56,15 +57,18 @@ one_basin <- function(basin, sim_path = NULL, model_path = NULL,
   if (!is.null(cli$use_pressure)) {
     cfg$use_pressure <- as.logical(cli$use_pressure)
   }
+  if (!is.null(cli$use_rmw)) {
+    cfg$use_rmw <- as.logical(cli$use_rmw)
+  }
   if (!is.null(cli$input)) {
     cfg$input_csv <- resolve_path(cli$input, root_dir)
   } else {
     cfg$input_csv <- resolve_path(cfg$input_csv, root_dir)
   }
   cfg <- apply_pressure_policy(cfg, verbose = FALSE)
+  cfg <- apply_rmw_policy(cfg, verbose = FALSE)
 
-  default_sim <- file.path(root_dir, "output",
-                           sprintf("tc_sim_%s_%dh.nc", basin, res_arg))
+  default_sim <- file.path(root_dir, default_output_nc(cfg))
   sim_path <- sim_path %||% default_sim
   default_model <- sub("\\.nc$", "_model.rds", sim_path)
   model_path <- model_path %||% default_model

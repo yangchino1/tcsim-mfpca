@@ -12,9 +12,13 @@ for (f in c("config.R", "utils.R", "data-prep.R", "mfpca-fit.R", "ladle.R",
 stopifnot(identical(ladle_rule(10), 9L))
 stopifnot(identical(ladle_rule(11), as.integer(11 / log(11))))
 stopifnot(identical(ladle_rule(882), 130L))
+stopifnot(default_config()$impute$m == 5L)
+stopifnot(default_config()$simulation$min_segment_length == 2L)
+stopifnot(is.null(default_config()$simulation$pressure_fill))
 
 # Basin coverage and pressure-policy helpers.
 stopifnot(basin_info("WP")$pressure_start == 2002L)
+stopifnot(basin_info("AL")$rmw_start == 2001L)
 stopifnot(inherits(try(basin_info("SL"), silent = TRUE), "try-error"))
 cfg <- default_config()
 cfg$basin <- "AL"
@@ -34,6 +38,27 @@ cfg$season_start <- 2001L
 cfg$use_pressure <- TRUE
 stopifnot(inherits(try(apply_pressure_policy(cfg, verbose = FALSE),
                        silent = TRUE), "try-error"))
+
+# RMW policy and variable selection.
+cfg <- default_config()
+cfg$basin <- "AL"
+cfg$season_start <- 2001L
+cfg$use_pressure <- NULL
+cfg <- apply_pressure_policy(cfg, verbose = FALSE)
+cfg <- apply_rmw_policy(cfg, verbose = FALSE)
+stopifnot(!any(resolve_variables(cfg) == "RMW"))
+cfg$use_rmw <- TRUE
+cfg <- apply_rmw_policy(cfg, verbose = FALSE)
+stopifnot("RMW" %in% resolve_variables(cfg))
+cfg <- default_config()
+cfg$basin <- "SH"
+cfg$season_start <- 2001L
+cfg$use_rmw <- TRUE
+stopifnot(inherits(try(apply_rmw_policy(cfg, verbose = FALSE),
+                       silent = TRUE), "try-error"))
+cfg <- default_config()
+cfg$use_rmw <- TRUE
+stopifnot(grepl("_rmw\\.nc$", default_output_nc(cfg)))
 
 # Prefix overlaps for identical and orthogonal bases.
 A <- diag(3)
@@ -95,11 +120,48 @@ stopifnot(all(seg$DAT == 10))
 
 # Zero-count years and all-weak tracks return empty lists rather than 1:0 loops.
 cfg <- default_config()
+cfg$simulation$min_segment_length <- 1L
 stopifnot(length(extract_segments(0, 0, rep(5, 4), rep(1000, 4),
                                   rep(1, 4), rep(1, 4), rep(1, 4), cfg)) == 0L)
 stopifnot(length(extract_segments(0, 0, c(5, 40, 40), rep(1000, 3),
                                   rep(1, 3), rep(1, 3), rep(1, 3), cfg)) == 1L)
 stopifnot(length(simulate_one_year(1L, 0L, NULL, 1L, 1L, 1L, NULL, NULL,
                                    cfg)) == 0L)
+
+# Simulated segments shorter than min_segment_length are dropped.
+cfg <- default_config()
+stopifnot(length(extract_segments(0, 0, 40, 1000, 1, 1, 1, cfg)) == 0L)
+stopifnot(length(extract_segments(0, 0, c(5, 40, 40), rep(1000, 3),
+                                  rep(1, 3), rep(1, 3), rep(1, 3), cfg)) == 1L)
+stopifnot(length(extract_segments(0, 0, c(5, 40, 40, 40), rep(1000, 4),
+                                  rep(1, 4), rep(1, 4), rep(1, 4), cfg)) == 1L)
+
+# Two-point motion has complete speed and direction (last uses backward
+# difference).
+motion <- compute_motion(c(0, 1), c(0, 1), dt = 6)
+stopifnot(length(motion$spd) == 2L, all(is.finite(motion$spd)),
+          length(motion$dir) == 2L, all(is.finite(motion$dir)))
+
+# pressure_fill = NULL resolves to the maximum imputed PRS; a user value wins.
+cfg <- default_config()
+tr <- data.frame(PRS = c(1000, 1010, 1005))
+resolved <- resolve_pressure_fill(cfg, tr, "PRS")
+stopifnot(resolved$simulation$pressure_fill == 1010)
+cfg$simulation$pressure_fill <- 999
+resolved <- resolve_pressure_fill(cfg, tr, "PRS")
+stopifnot(resolved$simulation$pressure_fill == 999)
+
+# After lysis, RMW is padded with the configured large radius.
+cfg <- default_config()
+cfg$simulation$rmw_fill <- 1000
+tr <- data.frame(USA_ATCF_ID = c("A", "B", "B"), SEASON = 2001L,
+                 RMW = c(50, 60, 70))
+built <- build_padded_matrices(tr, "RMW", cfg)
+stopifnot(identical(unname(built$mats$RMW["A", ]), c(50, cfg$simulation$rmw_fill)))
+
+cfg$simulation$rmw_fill <- "last"
+built_last <- build_padded_matrices(tr, "RMW", cfg)
+stopifnot(identical(unname(built_last$mats$RMW["A", ]), c(50, 50)))
+stopifnot(identical(unname(built_last$mats$RMW["B", ]), c(60, 70)))
 
 cat("All helper tests passed.\n")
