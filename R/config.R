@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # Configuration for the TC full-track simulation workflow.
@@ -60,8 +60,10 @@ default_config <- function() {
       min_segment_length = 2L, # minimum number of records in a simulated segment
       regularize_dates = TRUE, # TRUE -> regular time steps; FALSE -> keep inverse-trigonometric dates
       pressure_fill = NULL,    # NULL -> maximum imputed PRS in the basin sample; numeric allowed
+      rmw_transform = "log",   # "identity" or "log"; log imputes/simulates log(RMW)
       rmw_fill = "last",       # "last" or a fixed nmile value (e.g. 1000)
-      rmw_min = 5              # nmile; lower bound for simulated radius
+      rmw_min = 5,             # nmile; lower bound for simulated radius
+      rmw_max = 400            # nmile; upper bound for simulated radius (NULL = none)
     ),
 
     # ---- output / diagnostics ------------------------------------------
@@ -214,6 +216,14 @@ validate_config <- function(cfg) {
       (!is.numeric(cfg$simulation$pressure_fill) ||
        cfg$simulation$pressure_fill <= 0)) {
     stop("cfg$simulation$pressure_fill must be NULL (automatic) or positive.")
+  }
+  if (!tolower(cfg$simulation$rmw_transform) %in% c("identity", "log")) {
+    stop("cfg$simulation$rmw_transform must be 'identity' or 'log'.")
+  }
+  if (!is.null(cfg$simulation$rmw_max) &&
+      (!is.numeric(cfg$simulation$rmw_max) ||
+       cfg$simulation$rmw_max < cfg$simulation$rmw_min)) {
+    stop("cfg$simulation$rmw_max must be NULL or at least rmw_min.")
   }
   if (!is.character(cfg$ladle$p) ||
       !cfg$ladle$p %in% c("basis", "rank")) {

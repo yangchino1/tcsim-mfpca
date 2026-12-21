@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # Small utilities used throughout the workflow.
@@ -155,7 +155,16 @@ apply_cli_overrides <- function(cfg, cli) {
         }
         cfg
       },
+      rmw_transform = { cfg$simulation$rmw_transform <- tolower(value); cfg },
       rmw_min = { cfg$simulation$rmw_min <- as.numeric(value); cfg },
+      rmw_max = {
+        cfg$simulation$rmw_max <- if (tolower(value) == "none") {
+          NULL
+        } else {
+          as.numeric(value)
+        }
+        cfg
+      },
       no_impute = { cfg$impute$enabled <- !as.logical(value); cfg },
       diagnostics = { cfg$output$diagnostics <- as.logical(value); cfg },
       plot_ladle = { cfg$output$plot_ladle <- as.logical(value); cfg },

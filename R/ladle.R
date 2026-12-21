@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # Ladle estimator of the number of leading components (Luo and Li, 2016).

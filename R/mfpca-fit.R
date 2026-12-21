@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # MFPCA fitting, automatic rank detection and basis preparation.

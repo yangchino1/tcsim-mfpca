@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # Full-track tropical cyclone simulation using multivariate functional PCA.

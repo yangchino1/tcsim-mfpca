@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # Make Figure 3-style observed/fitted/simulated track comparison figures.

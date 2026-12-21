@@ -97,14 +97,16 @@ output/               生成的模拟结果和诊断文件（不纳入版本管�
 
 * RMW 的缺测与其他数值模型变量一起插补。插补使用 `mice` 的 `method = "rf"`，生成 `m` 组插补（默认 5 组），并对所有完成数据取平均；最大风速以及（若纳入模型的）气压变量作为预测变量，从而利用 RMW 与风速之间大致成反比的关系。
 * 风暴消亡后，较短路径用 `rmw_fill` 填充。默认值为 `"last"`：延续该风暴最后一条观测（或插补）记录的 RMW，因此不会给所有风暴施加同一个统一上限。也可以指定固定值（单位为海里，例如 `1000`）。这体现了风暴减弱、路径结束附近半径趋于增大的特点。
-* 模拟的 RMW 取最接近的整数，并用 `rmw_min`（默认 5 nmile）设置下限，避免出现非物理的负半径。输出变量 `rmw` 的单位是海里；若模型不含 RMW，则输出中不写入该变量。
+* 默认把整个 RMW 流程放到对数尺度（`rmw_transform = "log"`）：插补、填充、MFPCA 和模拟都使用 `log(RMW)`，模拟结束后再取指数还原。对数尺度能保证 RMW 恒为正、无需截断，使严重右偏的半径分布接近对称，并更直接地表达 RMW 与风速的乘性反比关系。`rmw_transform = "identity"` 则在原始海里尺度上运行同一流程。
+* 模拟的 RMW 取最接近的整数，并用 `rmw_min`（默认 5 nmile）和 `rmw_max`（默认 400 nmile，即观测最大值）限定范围；设置 `rmw_max = NULL` 可取消上限。输出变量 `rmw` 的单位是海里；若模型不含 RMW，则输出中不写入该变量。
 
 常用命令：
 
 ```r
 Rscript bt_sim.R --use_rmw=TRUE
 Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=last --impute_m=5
-Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=1000 --impute_m=5
+Rscript bt_sim.R --use_rmw=TRUE --rmw_transform=identity
+Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=1000 --rmw_transform=log
 ```
 
 ## 时间分辨率
@@ -160,8 +162,10 @@ Option 列给出的是示例值；省略某个选项时，使用 Default 列中�
 | `--fixed_rank=14` | `NULL`（使用 ladle 估计） | 覆盖 ladle 估计的 `d` |
 | `--impute_m=5` | `5` | mice 插补组数；全部取平均 |
 | `--pressure_fill=auto` | `NULL`（自动） | 消亡后气压填充：海域最大值或指定 hPa 数值 |
+| `--rmw_transform=log` | `log` | RMW 流程尺度：`identity` 或 `log` |
 | `--rmw_fill=last` | `last` | 消亡后 RMW 填充：`last` 或指定海里数值 |
 | `--rmw_min=5` | `5` | 模拟 RMW 的下限（海里） |
+| `--rmw_max=400` | `400` | 模拟 RMW 的上限（海里），`none` 表示不设上限 |
 | `--seed=7654321` | 各步骤不同（见下文） | 同时重置插补、ladle、发生模型和模拟的随机种子 |
 | `--no_impute=TRUE` | `FALSE` | 关闭插补；若有缺测则报错 |
 | `--diagnostics=FALSE` | `TRUE` | 关闭诊断文件输出 |
@@ -228,7 +232,7 @@ Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE
 * **海域覆盖。** 只接受上表中 HURDAT2/JTWC 覆盖的海域。
 * **气压可用性。** 只有当所请求的时段不早于该海域完整气压起始年时才纳入 `PRS`，否则不纳入。论文对 AL 使用气压，对 WP 不使用气压。
 * **时间分辨率。** 同时支持 6 小时（默认）和插值的 3 小时记录。论文使用 6 小时数据。
-* **最大风速半径。** `USA_RMW` 为可选的 MFPCA 变量，默认不启用。启用时，缺测通过多重插补并取全部 mice 插补结果的平均；消亡后默认按每条风暴最后一条 RMW 填充（`rmw_fill = "last"`），也可指定固定半径。模拟 RMW 以整数输出。
+* **最大风速半径。** `USA_RMW` 为可选的 MFPCA 变量，默认不启用。启用时，缺测通过多重插补并取全部 mice 插补结果的平均；消亡后默认按每条风暴最后一条 RMW 填充（`rmw_fill = "last"`），也可指定固定半径。RMW 流程默认在对数尺度运行（`rmw_transform = "log"`，`"identity"` 为原始尺度），模拟 RMW 以整数输出，并用 `rmw_min`（5）和 `rmw_max`（400）海里限定范围。
 * **LMI 阈值。** 论文文字中的阈值是 34 kt，代码使用 35 kt，因为美国风速和模拟 MWS 都是 5 kt 的倍数；`lmi_threshold` 可配置。
 * **消亡后气压。** 默认使用该海域建模样本中插补后的 `USA_PRES` 最大值，可通过 `pressure_fill`（或 `--pressure_fill`）覆盖。论文使用 Knaff–Zehr 风压关系得到的 1021.36 hPa。当前样本的各海域最大值为 AL 1024、EP 1021、CP 1018、WP/IO/SH 1014 hPa。
 * **发生模型样本。** 年频次由同一个经过 LMI 过滤的路径样本计算，并包含零风暴年份。
@@ -241,17 +245,19 @@ Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE
 
 当前 AL 样本为 2001–2025 年、412 条风暴、96 条 6 小时记录、9 个要素函数，`M+ = 882`，协方差秩为 411。206 次 bootstrap（种子 7654321）得到 ladle 估计 `d = 14`。论文的 AL 样本为 1980–2019 年、513 条风暴，报告 `d = 22`；差异来自时段和样本量，而非不同方法。WP 样本为 2001–2025 年、609 条风暴、8 个要素函数、秩 402，304 次 bootstrap 得到 `d = 21`；论文的 1980–2018 年 WP 样本（1035 条风暴）报告 `d = 22`。
 
-包含 RMW 的 AL 模拟使用 10 个要素函数（`M+ = 980`，秩 411），默认 `rmw_fill = "last"`、自动 `pressure_fill`（1024 hPa）、`m = 5` 组插补和 206 次 bootstrap，得到 `d = 15`，模拟 RMW 分布与观测接近：
+包含 RMW 的 AL 模拟使用 10 个要素函数（`M+ = 980`，秩 411），默认对数尺度流程（`rmw_transform = "log"`）、逐风暴 `rmw_fill = "last"`、自动 `pressure_fill`（1024 hPa）、`m = 5` 组插补、`rmw_min = 5`、`rmw_max = 400` 和 206 次 bootstrap，得到 `d = 15`，模拟 RMW 分布与观测接近：
 
 | RMW 统计量 | 观测 | 模拟 |
 |---|---:|---:|
-| 中位数 | 40 | 45 |
-| 90% 分位数 | 90 | 86 |
-| 99% 分位数 | 150 | 138 |
-| 最大值 | 400 | 362 |
-| 超过 400 nmile 的记录数 | 0 | 0 |
+| 中位数 | 40 | 38 |
+| 90% 分位数 | 90 | 79 |
+| 99% 分位数 | 150 | 146 |
+| 最大值 | 400 | 400 |
+| 恰等于 5 nmile 的记录占比 | 0.9% | 0.41% |
 
-模拟 `mws` 与 `rmw` 的相关系数为 -0.35，观测为 -0.42。此前用固定 `rmw_fill = 1000` 做过敏感性试验，RMW 尾部明显更重（最大值 1447 nmile，13.7% 的记录超过 400 nmile），该设置不是默认值；固定 `rmw_fill` 仍可用于敏感性分析。
+523,113 条模拟记录中只有 29 条达到 400 nmile 上限。模拟 log(RMW) 的偏度为 -0.27，与观测一致；模拟 `mws` 与 `rmw` 的相关系数为 -0.40（log 尺度 -0.53），观测为 -0.42（-0.57）。原始尺度选项（`rmw_transform = "identity"`）分位数相近，但有 8.6% 的记录堆积在 5 nmile 下限。此前用固定 `rmw_fill = 1000` 做过敏感性试验，RMW 尾部明显更重（最大值 1447 nmile，13.7% 的记录超过 400 nmile），该设置不是默认值。
+
+包含 RMW 的 WP 模拟使用 9 个要素函数（不含气压，`M+ = 738`，秩 445，304 次 bootstrap，默认对数尺度），得到 `d = 14`。模拟 RMW 的中位数为 29（观测 30），90% 分位数 54（观测 50），99% 分位数 86（观测 100），最大值 263（观测 230）nmile；没有记录超过 400 nmile 上限，只有 0.26% 落在 5 nmile 下限。相关系数为 -0.56（log 尺度 -0.65），观测为 -0.57（-0.69）。
 
 运行单元测试：
 
@@ -280,4 +286,4 @@ Rscript tests/test-helpers.R
 
 ## 许可
 
-项目代码采用 MIT License（见 [LICENSE](LICENSE)）。版权人为 Chi Yang, Faculty of Geographical Science, Beijing Normal University。单独安装的 R 包仍遵循各自的许可（见上方依赖许可表），MIT 许可不改变这些条款。IBTrACS 数据、参考文献 PDF 和模拟输出有各自的使用条款，未经确认不应直接提交到代码仓库。
+项目代码采用 MIT License（见 [LICENSE](LICENSE)）。版权人为杨赤。单独安装的 R 包仍遵循各自的许可（见上方依赖许可表），MIT 许可不改变这些条款。IBTrACS 数据、参考文献 PDF 和模拟输出有各自的使用条款，未经确认不应直接提交到代码仓库。

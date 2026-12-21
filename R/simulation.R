@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # Full-track simulation following Yang et al. (2021).
@@ -68,6 +68,21 @@ extract_segments <- function(lon, lat, mws, prs, dat, spd, dir, cfg, rmw = NULL)
   Filter(Negate(is.null), segs)
 }
 
+# Convert simulated RMW back to nautical miles, round it and apply the
+# configured bounds.  With rmw_transform = "log" the simulated values are
+# log(RMW) and are exponentiated here; rmw_min and rmw_max are applied on the
+# original scale.
+postprocess_rmw <- function(rmw, cfg) {
+  if (identical(tolower(cfg$simulation$rmw_transform), "log")) {
+    rmw <- exp(rmw)
+  }
+  out <- pmax(round(rmw), cfg$simulation$rmw_min)
+  if (!is.null(cfg$simulation$rmw_max)) {
+    out <- pmin(out, cfg$simulation$rmw_max)
+  }
+  out
+}
+
 # Assign year, ordinal day (1-365) and UTC hour to one simulated segment.
 # The inverse-trigonometric dates from SIN/COS only identify a day, not an hour.
 # The first run of equal days identifies the starting hour (00, 06, 12 or 18 Z).
@@ -133,7 +148,7 @@ simulate_one_year <- function(year, no, fit, M, M0, n_hist, fun_mats, mean_mats,
     mws <- round_to_step(vals$MWS[i, ], cfg$simulation$mws_round)
     prs <- if ("PRS" %in% names(vals)) round(vals$PRS[i, ]) else rep(NA_real_, N)
     rmw <- if ("RMW" %in% names(vals)) {
-      pmax(round(vals$RMW[i, ]), cfg$simulation$rmw_min)
+      postprocess_rmw(vals$RMW[i, ], cfg)
     } else {
       rep(NA_real_, N)
     }

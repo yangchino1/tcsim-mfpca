@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # Unit tests for the pure helper functions and the MFPCA vector transform.
@@ -15,6 +15,8 @@ stopifnot(identical(ladle_rule(882), 130L))
 stopifnot(default_config()$impute$m == 5L)
 stopifnot(default_config()$simulation$min_segment_length == 2L)
 stopifnot(is.null(default_config()$simulation$pressure_fill))
+stopifnot(default_config()$simulation$rmw_transform == "log")
+stopifnot(default_config()$simulation$rmw_max == 400)
 
 # Basin coverage and pressure-policy helpers.
 stopifnot(basin_info("WP")$pressure_start == 2002L)
@@ -152,16 +154,35 @@ resolved <- resolve_pressure_fill(cfg, tr, "PRS")
 stopifnot(resolved$simulation$pressure_fill == 999)
 
 # After lysis, RMW is padded with the configured large radius.
-cfg <- default_config()
-cfg$simulation$rmw_fill <- 1000
 tr <- data.frame(USA_ATCF_ID = c("A", "B", "B"), SEASON = 2001L,
                  RMW = c(50, 60, 70))
+
+# Identity scale: raw values are padded with the raw fill constant.
+cfg <- default_config()
+cfg$simulation$rmw_transform <- "identity"
+cfg$simulation$rmw_fill <- 1000
 built <- build_padded_matrices(tr, "RMW", cfg)
-stopifnot(identical(unname(built$mats$RMW["A", ]), c(50, cfg$simulation$rmw_fill)))
+stopifnot(identical(unname(built$mats$RMW["A", ]), c(50, 1000)))
 
 cfg$simulation$rmw_fill <- "last"
 built_last <- build_padded_matrices(tr, "RMW", cfg)
 stopifnot(identical(unname(built_last$mats$RMW["A", ]), c(50, 50)))
 stopifnot(identical(unname(built_last$mats$RMW["B", ]), c(60, 70)))
+
+# Default log-scale RMW pipeline: transform before imputation, pad on the log
+# scale, exponentiate back and apply rmw_min/rmw_max after simulation.
+cfg <- default_config()
+tr_log <- apply_rmw_transform(tr, cfg, "RMW")
+stopifnot(identical(unname(tr_log$RMW), log(c(50, 60, 70))))
+
+cfg$simulation$rmw_fill <- 1000
+built_log <- build_padded_matrices(tr_log, "RMW", cfg)
+stopifnot(identical(unname(built_log$mats$RMW["A", ]), log(c(50, 1000))))
+
+post <- postprocess_rmw(log(c(50, 3, 400, 759)), cfg)
+stopifnot(identical(post, c(50, 5, 400, 400)))
+
+cfg$simulation$rmw_max <- NULL
+stopifnot(identical(postprocess_rmw(log(759), cfg), 759))
 
 cat("All helper tests passed.\n")

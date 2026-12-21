@@ -140,17 +140,26 @@ When RMW is included:
   no common upper value is imposed on all storms. A fixed value in nmile (for
   example `1000`) remains available. This reflects the tendency for the radius
   to grow as a storm weakens and the track ends.
-* Simulated RMW is rounded to the nearest integer and bounded below by
-  `rmw_min` (default 5 nmile) to avoid nonphysical negative radii. The output
-  variable `rmw` is written in nmile. RMW is omitted from the NetCDF output
-  when it is not included in the model.
+* By default the whole RMW pipeline runs on the log scale
+  (`rmw_transform = "log"`): imputation, padding, MFPCA and simulation use
+  `log(RMW)`, and the simulated values are exponentiated back. The log scale
+  keeps RMW strictly positive without clamping, makes the strongly
+  right-skewed radius approximately symmetric, and represents the
+  multiplicative RMW–wind relationship more directly. `rmw_transform =
+  "identity"` runs the same pipeline on the raw nmile scale.
+* Simulated RMW is rounded to the nearest integer and bounded by `rmw_min`
+  (default 5 nmile) and `rmw_max` (default 400 nmile, the observed maximum);
+  set `rmw_max = NULL` for no upper bound. The output variable `rmw` is
+  written in nmile. RMW is omitted from the NetCDF output when it is not
+  included in the model.
 
 Typical commands:
 
 ```r
 Rscript bt_sim.R --use_rmw=TRUE
 Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=last --impute_m=5
-Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=1000 --impute_m=5
+Rscript bt_sim.R --use_rmw=TRUE --rmw_transform=identity
+Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=1000 --rmw_transform=log
 ```
 
 ## Temporal resolution
@@ -219,8 +228,10 @@ default value in the Default column (which matches `default_config()` in
 | `--fixed_rank=14` | `NULL` (ladle estimate) | Override the ladle estimate of `d` |
 | `--impute_m=5` | `5` | Number of mice imputations; all are averaged |
 | `--pressure_fill=auto` | `NULL` (`auto`) | Post-lysis pressure: basin maximum or hPa value |
+| `--rmw_transform=log` | `log` | RMW pipeline scale: `identity` or `log` |
 | `--rmw_fill=last` | `last` | Post-lysis RMW padding: `last` or a number in nmile |
 | `--rmw_min=5` | `5` | Minimum simulated RMW in nmile |
+| `--rmw_max=400` | `400` | Maximum simulated RMW in nmile (`none` for no cap) |
 | `--seed=7654321` | component-specific (see below) | Reset imputation, ladle, occurrence, and simulation seeds |
 | `--no_impute=TRUE` | `FALSE` | Disable imputation and fail if missing values remain |
 | `--diagnostics=FALSE` | `TRUE` | Disable diagnostics output |
@@ -319,8 +330,10 @@ choices explicit and configurable:
 * **Radius of maximum wind.** `USA_RMW` is an optional MFPCA variable, off by
   default. When enabled, missing values are multiply imputed with all mice
   imputations averaged, and post-lysis padding uses each storm's final RMW by
-  default (`rmw_fill = "last"`); a fixed radius can also be specified. Simulated
-  RMW is written as an integer.
+  default (`rmw_fill = "last"`); a fixed radius can also be specified. The RMW
+  pipeline runs on the log scale by default (`rmw_transform = "log"`; use
+  `"identity"` for the raw scale), and simulated RMW is written as an integer
+  bounded by `rmw_min` (5) and `rmw_max` (400) nmile.
 * **LMI threshold.** The text threshold of 34 kt is implemented as 35 kt because
   USA winds and simulated MWS are multiples of 5 kt; `lmi_threshold` is
   configurable.
@@ -359,23 +372,34 @@ storms, eight element functions, rank 402), 304 bootstrap replicates give
 `d = 21`; the paper's 1980–2018 WP sample (1,035 storms) reports `d = 22`.
 
 An AL run with RMW included uses ten element functions (`M+ = 980`, rank 411),
-the default per-storm `rmw_fill = "last"`, automatic `pressure_fill` (1024 hPa),
-`m = 5` imputations and 206 bootstrap replicates. It gives `d = 15` and the
-simulated RMW distribution is close to the observations:
+the default log-scale RMW pipeline (`rmw_transform = "log"`), per-storm
+`rmw_fill = "last"`, automatic `pressure_fill` (1024 hPa), `m = 5` imputations,
+`rmw_min = 5`, `rmw_max = 400` and 206 bootstrap replicates. It gives `d = 15`
+and the simulated RMW distribution is close to the observations:
 
 | RMW statistic | Observed | Simulated |
 |---|---:|---:|
-| median | 40 | 45 |
-| 90th percentile | 90 | 86 |
-| 99th percentile | 150 | 138 |
-| maximum | 400 | 362 |
-| records > 400 nmile | 0 | 0 |
+| median | 40 | 38 |
+| 90th percentile | 90 | 79 |
+| 99th percentile | 150 | 146 |
+| maximum | 400 | 400 |
+| records at 5 nmile | 0.9% | 0.41% |
 
-The correlation between simulated `mws` and `rmw` is -0.35, compared with -0.42
-in the observations. An earlier sensitivity test with a fixed `rmw_fill = 1000`
-produced a much heavier tail (maximum 1447 nmile and 13.7% of records above
-400 nmile) and is not the default; a fixed `rmw_fill` remains available for
-sensitivity tests.
+Only 29 of 523,113 simulated records reach the 400 nmile cap. The simulated
+log(RMW) skewness is -0.27, matching the observed -0.27, and the correlation
+between simulated `mws` and `rmw` is -0.40 (log-scale -0.53), compared with
+-0.42 (-0.57) in the observations. The raw-scale option
+(`rmw_transform = "identity"`) gives similar quantiles but piles up 8.6% of
+records at the 5 nmile lower bound. An earlier sensitivity test with a fixed
+`rmw_fill = 1000` produced a much heavier tail (maximum 1447 nmile and 13.7% of
+records above 400 nmile) and is not the default.
+
+The WP run with RMW included uses nine element functions (no pressure,
+`M+ = 738`, rank 445, 304 bootstrap replicates, log-scale defaults) and gives
+`d = 14`. Simulated RMW has median 29 vs 30, 90th percentile 54 vs 50, 99th
+percentile 86 vs 100 and maximum 263 vs 230 nmile; no simulated record exceeds
+the 400 nmile cap, and only 0.26% sit at the 5 nmile floor. Correlations are
+-0.56 (-0.65 on the log scale) against -0.57 (-0.69) in the observations.
 
 The helper tests are:
 
@@ -430,7 +454,7 @@ Rscript tests/test-helpers.R
 ## License
 
 The project code is released under the MIT License (see [LICENSE](LICENSE)).
-Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University.
+Copyright (c) 2026 Chi Yang.
 The separately installed R packages
 remain under their own licenses, listed in the dependency table above; the MIT
 license does not alter those terms. The IBTrACS data, reference PDFs, and

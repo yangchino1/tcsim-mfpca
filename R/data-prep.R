@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # 1. Read and select IBTrACS records
@@ -138,6 +138,18 @@ prepare_tracks <- function(sel, cfg) {
   combined
 }
 
+# Apply the configured scale to RMW before imputation and MFPCA.  With
+# rmw_transform = "log" the whole RMW pipeline (imputation, padding, MFPCA and
+# simulation) runs on log(RMW); the simulated values are exponentiated back in
+# postprocess_rmw().  The identity option leaves RMW unchanged.
+apply_rmw_transform <- function(df, cfg, variables) {
+  if ("RMW" %in% variables && "RMW" %in% names(df) &&
+      identical(tolower(cfg$simulation$rmw_transform), "log")) {
+    df$RMW <- log(df$RMW)
+  }
+  df
+}
+
 # Random-forest multiple imputation of the numeric model variables.  Identifiers,
 # season labels and time are never imputed; they are used only as predictors.
 # All m completed data sets are used by averaging their imputed values; the
@@ -254,9 +266,13 @@ build_padded_matrices <- function(tracks, variables, cfg) {
   last_value_vars <- c("LON", "LAT", "SIN", "COS")
   rmw_fill <- cfg$simulation$rmw_fill
   rmw_last <- is.character(rmw_fill) && identical(tolower(rmw_fill), "last")
+  rmw_log <- identical(tolower(cfg$simulation$rmw_transform), "log")
   constants <- c(MWS = 0, PRS = cfg$simulation$pressure_fill,
                  VX = 0, VY = 0, STA = 1)
-  if (!rmw_last) constants <- c(constants, RMW = as.numeric(rmw_fill))
+  if (!rmw_last) {
+    rmw_const <- as.numeric(rmw_fill)
+    constants <- c(constants, RMW = if (rmw_log) log(rmw_const) else rmw_const)
+  }
   mats <- vector("list", length(variables))
   names(mats) <- variables
   for (v in variables) {

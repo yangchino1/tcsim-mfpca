@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Chi Yang, Faculty of Geographical Science, Beijing Normal University
+# Copyright (c) 2026 Chi Yang
 # SPDX-License-Identifier: MIT
 #
 # End-to-end workflow: data preparation -> MFPCA -> ladle order selection ->
@@ -25,6 +25,7 @@ run_tc_sim <- function(cfg = default_config()) {
   season_end <- attr(sel, "season_end")
   log_msg(cfg, "Preparing storm tracks ...")
   tracks <- prepare_tracks(sel, cfg)
+  tracks <- apply_rmw_transform(tracks, cfg, variables)
 
   log_msg(cfg, "Imputing missing model variables if needed ...")
   imp <- impute_model_variables(tracks, variables, cfg)
@@ -136,6 +137,12 @@ run_tc_sim <- function(cfg = default_config()) {
       paste("Model sample size:", n),
       paste("Maximum lifetime (6-hourly records):", N),
       paste("Variables:", paste(variables, collapse = ", ")),
+      paste("RMW transform:",
+            if ("RMW" %in% variables) {
+              cfg$simulation$rmw_transform
+            } else {
+              "not used"
+            }),
       paste("Post-lysis PRS fill:",
             if ("PRS" %in% variables) {
               paste(cfg$simulation$pressure_fill, "hPa")
@@ -162,6 +169,17 @@ run_tc_sim <- function(cfg = default_config()) {
               } else {
                 paste(cfg$simulation$rmw_fill, "nmile")
               }
+            } else {
+              "not used"
+            }),
+      paste("Simulated RMW bounds (nmile):",
+            if ("RMW" %in% variables) {
+              paste(cfg$simulation$rmw_min, "to",
+                    if (is.null(cfg$simulation$rmw_max)) {
+                      "Inf"
+                    } else {
+                      cfg$simulation$rmw_max
+                    })
             } else {
               "not used"
             }),
