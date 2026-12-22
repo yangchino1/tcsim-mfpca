@@ -9,6 +9,7 @@
 #   Rscript scripts/plot_fig3.R --basin=WP
 #   Rscript scripts/plot_fig3.R --basin=all
 #   Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE
+#   Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE --rmw_transform=identity
 #
 # The script expects the simulation NetCDF and, for the fitted panel, the model
 # RDS written by bt_sim.R (save_model = TRUE, the default).
@@ -59,6 +60,9 @@ one_basin <- function(basin, sim_path = NULL, model_path = NULL,
   }
   if (!is.null(cli$use_rmw)) {
     cfg$use_rmw <- as.logical(cli$use_rmw)
+  }
+  if (!is.null(cli$rmw_transform)) {
+    cfg$simulation$rmw_transform <- tolower(cli$rmw_transform)
   }
   if (!is.null(cli$input)) {
     cfg$input_csv <- resolve_path(cli$input, root_dir)

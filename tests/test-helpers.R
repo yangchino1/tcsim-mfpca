@@ -79,6 +79,11 @@ stopifnot(inherits(try(apply_rmw_policy(cfg, verbose = FALSE),
 cfg <- default_config()
 cfg$use_rmw <- TRUE
 stopifnot(grepl("_rmw\\.nc$", default_output_nc(cfg)))
+cfg$simulation$rmw_transform <- "identity"
+stopifnot(grepl("_rmw_identity\\.nc$", default_output_nc(cfg)))
+cfg <- default_config()
+stopifnot(!grepl("_rmw", default_output_nc(cfg)))
+stopifnot(identical(rmw_suffix(cfg), ""))
 
 # Prefix overlaps for identical and orthogonal bases.
 A <- diag(3)

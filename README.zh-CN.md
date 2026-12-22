@@ -97,7 +97,7 @@ output/               生成的模拟结果和诊断文件（不纳入版本管�
 
 * RMW 的缺测与其他数值模型变量一起插补。插补使用 `mice` 的 `method = "rf"`，生成 `m` 组插补（默认 5 组），并对所有完成数据取平均；最大风速以及（若纳入模型的）气压变量作为预测变量，从而利用 RMW 与风速之间大致成反比的关系。
 * 风暴消亡后，较短路径用 `rmw_fill` 填充。默认值为 `"last"`：延续该风暴最后一条观测（或插补）记录的 RMW，因此不会给所有风暴施加同一个统一上限。也可以指定固定值（单位为海里，例如 `1000`）。这体现了风暴减弱、路径结束附近半径趋于增大的特点。
-* 默认把整个 RMW 流程放到对数尺度（`rmw_transform = "log"`）：插补、填充、MFPCA 和模拟都使用 `log(RMW)`，模拟结束后再取指数还原。对数尺度能保证 RMW 恒为正、无需截断，使严重右偏的半径分布接近对称，并更直接地表达 RMW 与风速的乘性反比关系。`rmw_transform = "identity"` 则在原始海里尺度上运行同一流程。
+* 默认把整个 RMW 流程放到对数尺度（`rmw_transform = "log"`）：插补、填充、MFPCA 和模拟都使用 `log(RMW)`，模拟结束后再取指数还原。对数尺度能保证 RMW 恒为正、无需截断，使严重右偏的半径分布接近对称，并更直接地表达 RMW 与风速的乘性反比关系。`rmw_transform = "identity"` 则在原始海里尺度上运行同一流程。默认输出文件名会记录尺度：log 尺度为 `_rmw`，identity 尺度为 `_rmw_identity`（例如 `output/tc_sim_AL_6h_rmw.nc` 与 `output/tc_sim_AL_6h_rmw_identity.nc`）。
 * 模拟的 RMW 取最接近的整数，并用 `rmw_min`（默认 5 nmile）设置下限；**默认不设上限**（`rmw_max = NULL`）。`rmw_max = "auto"` 表示按该海域插补后的最大 RMW 截断，也可指定固定海里数值。不设上限时，对数尺度流程偶尔会产生超过观测最大值的 RMW（例如 WP 3 小时、5000 年运行中出现 377 nmile，而观测最大为 230 nmile）；需要严格保持在观测范围内时，请使用 `"auto"` 或指定数值。所有变量的单位与最佳路径资料保持一致：`rmw` 及 `rmw_min`/`rmw_max` 为海里，`mws` 为节，`pres` 为 hPa，`lon`/`lat` 为度。若模型不含 RMW，则输出中不写入 `rmw` 变量。
 
 常用命令：
@@ -123,7 +123,7 @@ Rscript bt_sim.R --use_rmw=TRUE --rmw_max=230
 Rscript bt_sim.R
 ```
 
-默认输出为 `output/tc_sim_AL_6h.nc`（文件名包含海域和时间分辨率；若启用 RMW，后缀为 `_rmw`，例如 `output/tc_sim_AL_6h_rmw.nc`）。示例：
+默认输出为 `output/tc_sim_AL_6h.nc`（文件名包含海域和时间分辨率；若启用 RMW，默认 log 尺度后缀为 `_rmw`，`--rmw_transform=identity` 时为 `_rmw_identity`，例如 `output/tc_sim_AL_6h_rmw.nc`）。示例：
 
 ```r
 # 100 年测试，20 次 ladle bootstrap
@@ -149,7 +149,7 @@ Option 列给出的是示例值；省略某个选项时，使用 Default 列中�
 | 选项（示例） | 默认值 | 含义 |
 |---|---|---|
 | `--input=PATH` | `ibtracs.since1980.list.v04r01.csv` | IBTrACS CSV 路径 |
-| `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw].nc` | NetCDF 输出路径 |
+| `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw|_rmw_identity].nc` | NetCDF 输出路径 |
 | `--obs_output=auto` | `NULL`（不写出） | 纯观测 NetCDF 路径；`auto` 表示 `output/tc_sim_<BASIN>_<res>h[_rmw]_obs.nc` |
 | `--basin=AL` | `AL` | 海域前缀：`AL`、`EP`、`CP`、`WP`、`IO`、`SH` |
 | `--season_start=2001` | `2001` | 起始年份 |
@@ -199,13 +199,13 @@ NetCDF 文件的时间维和风暴维为 `(rec, num)`，风暴标识符维为 `(
 
 短于 `min_segment_length`（默认 2 条记录）的模拟分段会被丢弃。移动速度在首、末记录分别使用前向、后向差分，内部记录使用中心差分；移动方向使用指向下一记录的方位，但最后一条记录改为使用前一条记录的后向差分。因此，长度为 2 的分段也具有完整的移动速度和方向。该参数与观测路径的 `min_track_length` 是两个独立设置。
 
-对于输出 `output/tc_sim_AL_6h.nc`（或 `..._rmw.nc`），同目录下的诊断文件以输出文件名的主干为前缀：`_ladle_curve.csv`、`_model_summary.txt`、`_sessionInfo.txt`、`_ladle_plot.png`，以及默认生成的 `_model.rds`。路径对比绘图脚本需要模型 RDS。
+对于输出 `output/tc_sim_AL_6h.nc`（或 `..._rmw.nc` / `..._rmw_identity.nc`），同目录下的诊断文件以输出文件名的主干为前缀：`_ladle_curve.csv`、`_model_summary.txt`、`_sessionInfo.txt`、`_ladle_plot.png`，以及默认生成的 `_model.rds`。路径对比绘图脚本需要模型 RDS。
 
 若指定 `--obs_output`（`auto` 或路径），另写出未插补的纯观测记录 NetCDF（`..._obs.nc`）：行集与建模样本一致（相同的海域、时段、时间分辨率、首风速截断与 LMI 过滤），变量与模拟输出相同（`sid`、`year`、`date`、`hour`、`lon`、`lat`、`mws`、`pres`、`spd`、`dir`，启用 RMW 时含 `rmw`），所有空缺保留为 `NA`，不做插补与消亡后填充。该文件可用于评估插补效果，也可为评估模拟路径提供最原始的观测基准。
 
 ## 路径对比图
 
-仓库附带 Figure 3 风格的绘图程序。上图为观测最佳路径（红）与拟合路径（蓝），下图为观测路径（红）与模拟路径（蓝）。程序读取 `output/tc_sim_<BASIN>_<res>h[_rmw].nc` 及其对应的 `_model.rds`。
+仓库附带 Figure 3 风格的绘图程序。上图为观测最佳路径（红）与拟合路径（蓝），下图为观测路径（红）与模拟路径（蓝）。程序读取 `output/tc_sim_<BASIN>_<res>h[_rmw|_rmw_identity].nc` 及其对应的 `_model.rds`。
 
 ```r
 # AL 对比图（使用已保存的模型和模拟结果）
@@ -219,6 +219,9 @@ Rscript scripts/plot_fig3.R --basin=all
 
 # 包含 RMW 的模型
 Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE
+
+# 原始海里尺度的 RMW 模型
+Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE --rmw_transform=identity
 ```
 
 程序输出 `figures/fig3_AL.png` 和 `figures/fig3_WP.png`。坐标范围与 Yang et al. (2021) 一致：AL 为 110°W–10°E、10–70°N；WP 为 100°E–180°E、0–50°N。越过日界线的 WP 路径在 180°E 处截断。在上图中，观测与拟合路径几乎重合，红线通常会遮住蓝线，这与论文 Figure 3 的说明一致。

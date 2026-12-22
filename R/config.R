@@ -107,12 +107,25 @@ basin_info <- function(basin) {
   info
 }
 
-# Default output file name: basin flag and temporal resolution are included.
+# File-name suffix describing the RMW pipeline: "" when RMW is not modelled,
+# "_rmw" for the default log scale, "_rmw_identity" for the raw nmile scale.
+rmw_suffix <- function(cfg) {
+  if (!isTRUE(cfg$use_rmw)) return("")
+  paste0("_rmw",
+         if (identical(tolower(cfg$simulation$rmw_transform), "identity")) {
+           "_identity"
+         } else {
+           ""
+         })
+}
+
+# Default output file name: basin flag, temporal resolution, and the RMW
+# pipeline suffix are included.
 default_output_nc <- function(cfg) {
   file.path("output",
             sprintf("tc_sim_%s_%dh%s.nc", toupper(cfg$basin),
                     as.integer(cfg$time_resolution),
-                    if (isTRUE(cfg$use_rmw)) "_rmw" else ""))
+                    rmw_suffix(cfg)))
 }
 
 # Default file name for the raw (unimputed) observation records written by

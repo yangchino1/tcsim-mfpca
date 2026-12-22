@@ -146,7 +146,10 @@ When RMW is included:
   keeps RMW strictly positive without clamping, makes the strongly
   right-skewed radius approximately symmetric, and represents the
   multiplicative RMW–wind relationship more directly. `rmw_transform =
-  "identity"` runs the same pipeline on the raw nmile scale.
+  "identity"` runs the same pipeline on the raw nmile scale. The default output
+  file name records the scale: `_rmw` for the log scale and `_rmw_identity`
+  for the identity scale (for example `output/tc_sim_AL_6h_rmw.nc` and
+  `output/tc_sim_AL_6h_rmw_identity.nc`).
 * Simulated RMW is rounded to the nearest integer and bounded below by
   `rmw_min` (default 5 nmile). There is **no upper bound by default**
   (`rmw_max = NULL`); `rmw_max = "auto"` caps the values at the basin's maximum
@@ -192,7 +195,8 @@ Rscript bt_sim.R
 ```
 
 The default output is `output/tc_sim_AL_6h.nc` (basin and resolution in the
-file name; if RMW is included the suffix is `_rmw`, e.g.
+file name; if RMW is included the suffix is `_rmw` on the default log scale,
+or `_rmw_identity` with `--rmw_transform=identity`, e.g.
 `output/tc_sim_AL_6h_rmw.nc`). Examples:
 
 ```r
@@ -221,7 +225,7 @@ default value in the Default column (which matches `default_config()` in
 | Option (example) | Default | Meaning |
 |---|---|---|
 | `--input=PATH` | `ibtracs.since1980.list.v04r01.csv` | IBTrACS CSV path |
-| `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw].nc` | NetCDF output path |
+| `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw|_rmw_identity].nc` | NetCDF output path |
 | `--obs_output=auto` | `NULL` (not written) | Raw observation NetCDF path; `auto` uses `output/tc_sim_<BASIN>_<res>h[_rmw]_obs.nc` |
 | `--basin=AL` | `AL` | Basin prefix: `AL`, `EP`, `CP`, `WP`, `IO`, `SH` |
 | `--season_start=2001` | `2001` | First season |
@@ -281,8 +285,8 @@ previous record. A two-record segment therefore has complete speed and
 direction. This is a separate setting from the observed-track
 `min_track_length`.
 
-For output `output/tc_sim_AL_6h.nc` (or `..._rmw.nc`), the diagnostic files in
-the same directory are prefixed with the output stem: `_ladle_curve.csv`, `_model_summary.txt`,
+For output `output/tc_sim_AL_6h.nc` (or `..._rmw.nc` / `..._rmw_identity.nc`),
+the diagnostic files in the same directory are prefixed with the output stem: `_ladle_curve.csv`, `_model_summary.txt`,
 `_sessionInfo.txt`, `_ladle_plot.png`, and (by default) `_model.rds`. The model
 RDS is needed by the track-comparison plotting script.
 
@@ -301,7 +305,8 @@ tracks.
 The repository includes a Figure 3-style plotting program. It overlays observed
 best tracks (red) with fitted tracks (blue, top panel) and with simulated tracks
 (blue, bottom panel). The simulation and model files are read from
-`output/tc_sim_<BASIN>_<res>h[_rmw].nc` and the corresponding `_model.rds`.
+`output/tc_sim_<BASIN>_<res>h[_rmw|_rmw_identity].nc` and the corresponding
+`_model.rds`.
 
 ```r
 # AL comparison figure (uses saved model and simulation)
@@ -315,6 +320,9 @@ Rscript scripts/plot_fig3.R --basin=all
 
 # a model that included RMW
 Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE
+
+# a model that included RMW on the raw nmile scale
+Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE --rmw_transform=identity
 ```
 
 The program writes `figures/fig3_AL.png` and `figures/fig3_WP.png`. The axes
