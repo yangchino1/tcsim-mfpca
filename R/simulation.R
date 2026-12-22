@@ -77,8 +77,8 @@ postprocess_rmw <- function(rmw, cfg) {
     rmw <- exp(rmw)
   }
   out <- pmax(round(rmw), cfg$simulation$rmw_min)
-  if (!is.null(cfg$simulation$rmw_max)) {
-    out <- pmin(out, cfg$simulation$rmw_max)
+  if (is.numeric(cfg$simulation$rmw_max)) {
+    out <- pmin(out, round(cfg$simulation$rmw_max))
   }
   out
 }

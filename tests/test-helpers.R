@@ -16,7 +16,7 @@ stopifnot(default_config()$impute$m == 5L)
 stopifnot(default_config()$simulation$min_segment_length == 2L)
 stopifnot(is.null(default_config()$simulation$pressure_fill))
 stopifnot(default_config()$simulation$rmw_transform == "log")
-stopifnot(default_config()$simulation$rmw_max == 400)
+stopifnot(is.null(default_config()$simulation$rmw_max))
 
 # Basin coverage and pressure-policy helpers.
 stopifnot(basin_info("WP")$pressure_start == 2002L)
@@ -180,9 +180,24 @@ built_log <- build_padded_matrices(tr_log, "RMW", cfg)
 stopifnot(identical(unname(built_log$mats$RMW["A", ]), log(c(50, 1000))))
 
 post <- postprocess_rmw(log(c(50, 3, 400, 759)), cfg)
-stopifnot(identical(post, c(50, 5, 400, 400)))
+stopifnot(identical(post, c(50, 5, 400, 759)))   # default: no upper bound
 
-cfg$simulation$rmw_max <- NULL
-stopifnot(identical(postprocess_rmw(log(759), cfg), 759))
+cfg$simulation$rmw_max <- 400
+stopifnot(identical(postprocess_rmw(log(c(50, 3, 400, 759)), cfg),
+                    c(50, 5, 400, 400)))
+
+# rmw_max = "auto" resolves to the maximum imputed RMW on the nmile scale.
+cfg <- default_config()
+cfg$simulation$rmw_max <- "auto"
+tr_auto <- data.frame(RMW = log(c(50, 230, 70)))
+resolved <- resolve_rmw_max(cfg, tr_auto, "RMW")
+stopifnot(resolved$simulation$rmw_max == 230)
+cfg$simulation$rmw_transform <- "identity"
+cfg$simulation$rmw_max <- "auto"
+resolved <- resolve_rmw_max(cfg, data.frame(RMW = c(50, 230, 70)), "RMW")
+stopifnot(resolved$simulation$rmw_max == 230)
+cfg$simulation$rmw_max <- 300
+resolved <- resolve_rmw_max(cfg, data.frame(RMW = c(50, 230, 70)), "RMW")
+stopifnot(resolved$simulation$rmw_max == 300)
 
 cat("All helper tests passed.\n")

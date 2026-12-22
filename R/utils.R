@@ -158,11 +158,12 @@ apply_cli_overrides <- function(cfg, cli) {
       rmw_transform = { cfg$simulation$rmw_transform <- tolower(value); cfg },
       rmw_min = { cfg$simulation$rmw_min <- as.numeric(value); cfg },
       rmw_max = {
-        cfg$simulation$rmw_max <- if (tolower(value) == "none") {
-          NULL
-        } else {
+        cfg$simulation$rmw_max <- switch(
+          tolower(value),
+          auto = "auto",
+          none = NULL,
           as.numeric(value)
-        }
+        )
         cfg
       },
       no_impute = { cfg$impute$enabled <- !as.logical(value); cfg },

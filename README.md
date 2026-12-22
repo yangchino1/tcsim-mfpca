@@ -147,11 +147,17 @@ When RMW is included:
   right-skewed radius approximately symmetric, and represents the
   multiplicative RMW–wind relationship more directly. `rmw_transform =
   "identity"` runs the same pipeline on the raw nmile scale.
-* Simulated RMW is rounded to the nearest integer and bounded by `rmw_min`
-  (default 5 nmile) and `rmw_max` (default 400 nmile, the observed maximum);
-  set `rmw_max = NULL` for no upper bound. The output variable `rmw` is
-  written in nmile. RMW is omitted from the NetCDF output when it is not
-  included in the model.
+* Simulated RMW is rounded to the nearest integer and bounded below by
+  `rmw_min` (default 5 nmile). There is **no upper bound by default**
+  (`rmw_max = NULL`); `rmw_max = "auto"` caps the values at the basin's maximum
+  imputed RMW, and a number caps at a fixed nmile value. With no cap, the
+  log-scale pipeline can occasionally produce RMW above the observed maximum
+  (for example 377 nmile versus an observed 230 nmile in a WP 3-hourly,
+  5000-year run); use `"auto"` or a number when the observed range must be
+  respected. All variables keep the best-track units: `rmw` and
+  `rmw_min`/`rmw_max` are nmile, `mws` is kt, `pres` is hPa, and `lon`/`lat`
+  are degrees. RMW is omitted from the NetCDF output when it is not included
+  in the model.
 
 Typical commands:
 
@@ -160,6 +166,8 @@ Rscript bt_sim.R --use_rmw=TRUE
 Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=last --impute_m=5
 Rscript bt_sim.R --use_rmw=TRUE --rmw_transform=identity
 Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=1000 --rmw_transform=log
+Rscript bt_sim.R --use_rmw=TRUE --rmw_max=auto
+Rscript bt_sim.R --use_rmw=TRUE --rmw_max=230
 ```
 
 ## Temporal resolution
@@ -231,7 +239,7 @@ default value in the Default column (which matches `default_config()` in
 | `--rmw_transform=log` | `log` | RMW pipeline scale: `identity` or `log` |
 | `--rmw_fill=last` | `last` | Post-lysis RMW padding: `last` or a number in nmile |
 | `--rmw_min=5` | `5` | Minimum simulated RMW in nmile |
-| `--rmw_max=400` | `400` | Maximum simulated RMW in nmile (`none` for no cap) |
+| `--rmw_max=none` | `NULL` (no cap) | Maximum simulated RMW: `none`, `auto` (basin maximum), or nmile value |
 | `--seed=7654321` | component-specific (see below) | Reset imputation, ladle, occurrence, and simulation seeds |
 | `--no_impute=TRUE` | `FALSE` | Disable imputation and fail if missing values remain |
 | `--diagnostics=FALSE` | `TRUE` | Disable diagnostics output |
@@ -332,8 +340,9 @@ choices explicit and configurable:
   imputations averaged, and post-lysis padding uses each storm's final RMW by
   default (`rmw_fill = "last"`); a fixed radius can also be specified. The RMW
   pipeline runs on the log scale by default (`rmw_transform = "log"`; use
-  `"identity"` for the raw scale), and simulated RMW is written as an integer
-  bounded by `rmw_min` (5) and `rmw_max` (400) nmile.
+  `"identity"` for the raw scale). Simulated RMW is written as an integer and
+  bounded below by `rmw_min` (5 nmile); there is no upper bound by default
+  (`rmw_max = NULL`), with `"auto"` and fixed nmile caps available.
 * **LMI threshold.** The text threshold of 34 kt is implemented as 35 kt because
   USA winds and simulated MWS are multiples of 5 kt; `lmi_threshold` is
   configurable.
@@ -374,32 +383,36 @@ storms, eight element functions, rank 402), 304 bootstrap replicates give
 An AL run with RMW included uses ten element functions (`M+ = 980`, rank 411),
 the default log-scale RMW pipeline (`rmw_transform = "log"`), per-storm
 `rmw_fill = "last"`, automatic `pressure_fill` (1024 hPa), `m = 5` imputations,
-`rmw_min = 5`, `rmw_max = 400` and 206 bootstrap replicates. It gives `d = 15`
-and the simulated RMW distribution is close to the observations:
+`rmw_min = 5`, no upper bound (the `rmw_max = NULL` default) and 206 bootstrap
+replicates. It gives `d = 15` and the simulated RMW distribution is close to
+the observations:
 
 | RMW statistic | Observed | Simulated |
 |---|---:|---:|
 | median | 40 | 38 |
 | 90th percentile | 90 | 79 |
 | 99th percentile | 150 | 146 |
-| maximum | 400 | 400 |
+| maximum | 400 | 759 |
 | records at 5 nmile | 0.9% | 0.41% |
 
-Only 29 of 523,113 simulated records reach the 400 nmile cap. The simulated
-log(RMW) skewness is -0.27, matching the observed -0.27, and the correlation
-between simulated `mws` and `rmw` is -0.40 (log-scale -0.53), compared with
--0.42 (-0.57) in the observations. The raw-scale option
-(`rmw_transform = "identity"`) gives similar quantiles but piles up 8.6% of
-records at the 5 nmile lower bound. An earlier sensitivity test with a fixed
-`rmw_fill = 1000` produced a much heavier tail (maximum 1447 nmile and 13.7% of
-records above 400 nmile) and is not the default.
+Without a cap, 29 of 523,113 simulated records exceed the observed maximum of
+400 nmile (the largest is 759 nmile); `rmw_max = "auto"` (or `--rmw_max=400`)
+truncates exactly those records to 400 nmile. The simulated log(RMW) skewness
+is -0.27, matching the observed -0.27, and the correlation between simulated
+`mws` and `rmw` is -0.40 (log-scale -0.53), compared with -0.42 (-0.57) in the
+observations. The raw-scale option (`rmw_transform = "identity"`) gives similar
+quantiles but piles up 8.6% of records at the 5 nmile lower bound. An earlier
+sensitivity test with a fixed `rmw_fill = 1000` produced a much heavier tail
+(maximum 1447 nmile and 13.7% of records above 400 nmile) and is not the
+default.
 
 The WP run with RMW included uses nine element functions (no pressure,
 `M+ = 738`, rank 445, 304 bootstrap replicates, log-scale defaults) and gives
 `d = 14`. Simulated RMW has median 29 vs 30, 90th percentile 54 vs 50, 99th
-percentile 86 vs 100 and maximum 263 vs 230 nmile; no simulated record exceeds
-the 400 nmile cap, and only 0.26% sit at the 5 nmile floor. Correlations are
--0.56 (-0.65 on the log scale) against -0.57 (-0.69) in the observations.
+percentile 86 vs 100 and maximum 263 vs 230 nmile (default: no upper bound;
+`rmw_max = "auto"` would cap at 230 nmile), and only 0.26% sit at the 5 nmile
+floor. Correlations are -0.56 (-0.65 on the log scale) against -0.57 (-0.69)
+in the observations.
 
 The helper tests are:
 

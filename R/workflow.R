@@ -40,9 +40,18 @@ run_tc_sim <- function(cfg = default_config()) {
   }
   tracks <- filter_by_lmi(tracks, cfg)
   cfg <- resolve_pressure_fill(cfg, tracks, variables)
+  cfg <- resolve_rmw_max(cfg, tracks, variables)
   if ("PRS" %in% variables) {
     log_msg(cfg, "Post-lysis PRS fill: ",
             signif(cfg$simulation$pressure_fill, 5), " hPa.")
+  }
+  if ("RMW" %in% variables) {
+    log_msg(cfg, "Simulated RMW cap: ",
+            if (is.null(cfg$simulation$rmw_max)) {
+              "none"
+            } else {
+              paste(cfg$simulation$rmw_max, "nmile")
+            })
   }
 
   log_msg(cfg, "Padding tracks and building MFPCA matrices ...")

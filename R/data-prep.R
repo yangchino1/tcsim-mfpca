@@ -248,6 +248,29 @@ resolve_pressure_fill <- function(cfg, tracks, variables) {
   cfg
 }
 
+# Resolve the simulated-RMW upper bound.  "auto" means the maximum imputed RMW
+# in the modelling sample for this basin, expressed on the original nmile
+# scale; NULL (no cap) and numeric values are left unchanged.
+resolve_rmw_max <- function(cfg, tracks, variables) {
+  if ("RMW" %in% variables &&
+      is.character(cfg$simulation$rmw_max) &&
+      identical(tolower(cfg$simulation$rmw_max), "auto")) {
+    if (!"RMW" %in% names(tracks)) {
+      stop("RMW is in the variable list but no RMW column is present in the tracks.")
+    }
+    value <- tracks$RMW
+    if (identical(tolower(cfg$simulation$rmw_transform), "log")) {
+      value <- exp(value)
+    }
+    value <- round(max(value, na.rm = TRUE))
+    if (!is.finite(value)) {
+      stop("No finite RMW values are available to define rmw_max.")
+    }
+    cfg$simulation$rmw_max <- value
+  }
+  cfg
+}
+
 # Pad every storm to the maximum observed lifetime and return one n x N matrix
 # per variable.  LON, LAT, SIN and COS are held at their final observed value
 # after lysis; MWS, VX and VY are set to zero; PRS is set to the post-lysis

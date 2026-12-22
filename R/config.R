@@ -63,7 +63,7 @@ default_config <- function() {
       rmw_transform = "log",   # "identity" or "log"; log imputes/simulates log(RMW)
       rmw_fill = "last",       # "last" or a fixed nmile value (e.g. 1000)
       rmw_min = 5,             # nmile; lower bound for simulated radius
-      rmw_max = 400            # nmile; upper bound for simulated radius (NULL = none)
+      rmw_max = NULL           # nmile; NULL = no cap, "auto" = basin max, or a number
     ),
 
     # ---- output / diagnostics ------------------------------------------
@@ -220,10 +220,14 @@ validate_config <- function(cfg) {
   if (!tolower(cfg$simulation$rmw_transform) %in% c("identity", "log")) {
     stop("cfg$simulation$rmw_transform must be 'identity' or 'log'.")
   }
-  if (!is.null(cfg$simulation$rmw_max) &&
-      (!is.numeric(cfg$simulation$rmw_max) ||
-       cfg$simulation$rmw_max < cfg$simulation$rmw_min)) {
-    stop("cfg$simulation$rmw_max must be NULL or at least rmw_min.")
+  if (is.character(cfg$simulation$rmw_max)) {
+    if (!identical(tolower(cfg$simulation$rmw_max), "auto")) {
+      stop("cfg$simulation$rmw_max must be NULL, 'auto', or a number >= rmw_min.")
+    }
+  } else if (!is.null(cfg$simulation$rmw_max) &&
+             (!is.numeric(cfg$simulation$rmw_max) ||
+              cfg$simulation$rmw_max < cfg$simulation$rmw_min)) {
+    stop("cfg$simulation$rmw_max must be NULL, 'auto', or a number >= rmw_min.")
   }
   if (!is.character(cfg$ladle$p) ||
       !cfg$ladle$p %in% c("basis", "rank")) {
