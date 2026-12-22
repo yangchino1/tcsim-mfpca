@@ -34,6 +34,14 @@ cfg <- apply_cli_overrides(cfg, parse_cli_args(commandArgs(trailingOnly = TRUE))
 if (is.null(cfg$output_nc)) cfg$output_nc <- default_output_nc(cfg)
 cfg$input_csv <- resolve_path(cfg$input_csv, script_dir)
 cfg$output_nc <- resolve_path(cfg$output_nc, script_dir)
+if (!is.null(cfg$obs_output)) {
+  obs_path <- if (identical(tolower(cfg$obs_output), "auto")) {
+    default_obs_output_nc(cfg)
+  } else {
+    cfg$obs_output
+  }
+  cfg$obs_output <- resolve_path(obs_path, script_dir)
+}
 
 if (isTRUE(cfg$verbose)) {
   message("TCsim: basin = ", cfg$basin,

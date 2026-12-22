@@ -150,6 +150,7 @@ Option 列给出的是示例值；省略某个选项时，使用 Default 列中�
 |---|---|---|
 | `--input=PATH` | `ibtracs.since1980.list.v04r01.csv` | IBTrACS CSV 路径 |
 | `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw].nc` | NetCDF 输出路径 |
+| `--obs_output=auto` | `NULL`（不写出） | 纯观测 NetCDF 路径；`auto` 表示 `output/tc_sim_<BASIN>_<res>h[_rmw]_obs.nc` |
 | `--basin=AL` | `AL` | 海域前缀：`AL`、`EP`、`CP`、`WP`、`IO`、`SH` |
 | `--season_start=2001` | `2001` | 起始年份 |
 | `--season_end=2025` | `NULL`（使用最新可用年份） | 结束年份 |
@@ -167,7 +168,7 @@ Option 列给出的是示例值；省略某个选项时，使用 Default 列中�
 | `--rmw_transform=log` | `log` | RMW 流程尺度：`identity` 或 `log` |
 | `--rmw_fill=last` | `last` | 消亡后 RMW 填充：`last` 或指定海里数值 |
 | `--rmw_min=5` | `5` | 模拟 RMW 的下限（海里） |
-| `--rmw_max=none` | `NULL`（不设上限） | 模拟 RMW 上限：`none`、`auto`（海域最大值）或指定海里数值 |
+| `--rmw_max=NULL` | `NULL`（不设上限） | 模拟 RMW 上限：`NULL`（不设上限）、`auto`（海域最大值）或指定海里数值 |
 | `--seed=7654321` | 各步骤不同（见下文） | 同时重置插补、ladle、发生模型和模拟的随机种子 |
 | `--no_impute=TRUE` | `FALSE` | 关闭插补；若有缺测则报错 |
 | `--diagnostics=FALSE` | `TRUE` | 关闭诊断文件输出 |
@@ -199,6 +200,8 @@ NetCDF 文件的时间维和风暴维为 `(rec, num)`，风暴标识符维为 `(
 短于 `min_segment_length`（默认 2 条记录）的模拟分段会被丢弃。移动速度在首、末记录分别使用前向、后向差分，内部记录使用中心差分；移动方向使用指向下一记录的方位，但最后一条记录改为使用前一条记录的后向差分。因此，长度为 2 的分段也具有完整的移动速度和方向。该参数与观测路径的 `min_track_length` 是两个独立设置。
 
 对于输出 `output/tc_sim_AL_6h.nc`（或 `..._rmw.nc`），同目录下的诊断文件以输出文件名的主干为前缀：`_ladle_curve.csv`、`_model_summary.txt`、`_sessionInfo.txt`、`_ladle_plot.png`，以及默认生成的 `_model.rds`。路径对比绘图脚本需要模型 RDS。
+
+若指定 `--obs_output`（`auto` 或路径），另写出未插补的纯观测记录 NetCDF（`..._obs.nc`）：行集与建模样本一致（相同的海域、时段、时间分辨率、首风速截断与 LMI 过滤），变量与模拟输出相同（`sid`、`year`、`date`、`hour`、`lon`、`lat`、`mws`、`pres`、`spd`、`dir`，启用 RMW 时含 `rmw`），所有空缺保留为 `NA`，不做插补与消亡后填充。该文件可用于评估插补效果，也可为评估模拟路径提供最原始的观测基准。
 
 ## 路径对比图
 

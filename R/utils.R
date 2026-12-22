@@ -120,6 +120,7 @@ apply_cli_overrides <- function(cfg, cli) {
       key,
       input = { cfg$input_csv <- value; cfg },
       output = { cfg$output_nc <- value; cfg },
+      obs_output = { cfg$obs_output <- value; cfg },
       basin = { cfg$basin <- value; cfg },
       season_start = { cfg$season_start <- as.integer(value); cfg },
       season_end = { cfg$season_end <- as.integer(value); cfg },
@@ -161,7 +162,7 @@ apply_cli_overrides <- function(cfg, cli) {
         cfg$simulation$rmw_max <- switch(
           tolower(value),
           auto = "auto",
-          none = NULL,
+          null = NULL,
           as.numeric(value)
         )
         cfg

@@ -222,6 +222,7 @@ default value in the Default column (which matches `default_config()` in
 |---|---|---|
 | `--input=PATH` | `ibtracs.since1980.list.v04r01.csv` | IBTrACS CSV path |
 | `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw].nc` | NetCDF output path |
+| `--obs_output=auto` | `NULL` (not written) | Raw observation NetCDF path; `auto` uses `output/tc_sim_<BASIN>_<res>h[_rmw]_obs.nc` |
 | `--basin=AL` | `AL` | Basin prefix: `AL`, `EP`, `CP`, `WP`, `IO`, `SH` |
 | `--season_start=2001` | `2001` | First season |
 | `--season_end=2025` | `NULL` (latest available) | Last season |
@@ -239,7 +240,7 @@ default value in the Default column (which matches `default_config()` in
 | `--rmw_transform=log` | `log` | RMW pipeline scale: `identity` or `log` |
 | `--rmw_fill=last` | `last` | Post-lysis RMW padding: `last` or a number in nmile |
 | `--rmw_min=5` | `5` | Minimum simulated RMW in nmile |
-| `--rmw_max=none` | `NULL` (no cap) | Maximum simulated RMW: `none`, `auto` (basin maximum), or nmile value |
+| `--rmw_max=NULL` | `NULL` (no cap) | Maximum simulated RMW: `NULL` (no cap), `auto` (basin maximum), or nmile value |
 | `--seed=7654321` | component-specific (see below) | Reset imputation, ladle, occurrence, and simulation seeds |
 | `--no_impute=TRUE` | `FALSE` | Disable imputation and fail if missing values remain |
 | `--diagnostics=FALSE` | `TRUE` | Disable diagnostics output |
@@ -284,6 +285,16 @@ For output `output/tc_sim_AL_6h.nc` (or `..._rmw.nc`), the diagnostic files in
 the same directory are prefixed with the output stem: `_ladle_curve.csv`, `_model_summary.txt`,
 `_sessionInfo.txt`, `_ladle_plot.png`, and (by default) `_model.rds`. The model
 RDS is needed by the track-comparison plotting script.
+
+With `--obs_output` (a path or `auto`), the raw, unimputed observation records
+of the modelling sample are also written to a NetCDF file (`..._obs.nc`). The
+record set matches the modelling sample (same basin, period, resolution,
+first-wind trimming, and LMI filtering) and the variables match the simulation
+output (`sid`, `year`, `date`, `hour`, `lon`, `lat`, `mws`, `pres`, `spd`,
+`dir`, plus `rmw` when RMW is modelled), but every gap is kept as `NA`: nothing
+is imputed or filled after lysis. This file supports imputation diagnostics and
+provides the most original observational basis for evaluating simulated
+tracks.
 
 ## Track comparison figures
 

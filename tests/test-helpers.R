@@ -17,6 +17,24 @@ stopifnot(default_config()$simulation$min_segment_length == 2L)
 stopifnot(is.null(default_config()$simulation$pressure_fill))
 stopifnot(default_config()$simulation$rmw_transform == "log")
 stopifnot(is.null(default_config()$simulation$rmw_max))
+stopifnot(is.null(default_config()$obs_output))
+
+# CLI overrides: --rmw_max=NULL maps to no cap; obs_output is parsed.
+cfg <- default_config()
+cfg <- apply_cli_overrides(cfg, parse_cli_args("--rmw_max=NULL"))
+stopifnot(is.null(cfg$simulation$rmw_max))
+cfg <- default_config()
+cfg <- apply_cli_overrides(cfg, parse_cli_args("--rmw_max=auto"))
+stopifnot(identical(cfg$simulation$rmw_max, "auto"))
+cfg <- default_config()
+cfg <- apply_cli_overrides(cfg, parse_cli_args("--rmw_max=230"))
+stopifnot(identical(cfg$simulation$rmw_max, 230))
+cfg <- default_config()
+cfg <- apply_cli_overrides(cfg, parse_cli_args("--obs_output=auto"))
+stopifnot(identical(cfg$obs_output, "auto"))
+cfg <- default_config()
+cfg$use_rmw <- TRUE
+stopifnot(grepl("_rmw_obs\\.nc$", default_obs_output_nc(cfg)))
 
 # Basin coverage and pressure-policy helpers.
 stopifnot(basin_info("WP")$pressure_start == 2002L)
@@ -199,5 +217,43 @@ stopifnot(resolved$simulation$rmw_max == 230)
 cfg$simulation$rmw_max <- 300
 resolved <- resolve_rmw_max(cfg, data.frame(RMW = c(50, 230, 70)), "RMW")
 stopifnot(resolved$simulation$rmw_max == 300)
+
+# The raw-observation NetCDF keeps every gap as NA and mirrors the simulation
+# layout.
+if (requireNamespace("ncdf4", quietly = TRUE)) {
+  raw <- data.frame(
+    USA_ATCF_ID = c("AL01", "AL01", "AL02", "AL02", "AL02"),
+    SEASON = rep(2001L, 5), DATE = c(200L, 200L, 201L, 201L, 201L),
+    ISO_TIME = as.POSIXct(c("2001-07-19 00:00:00", "2001-07-19 06:00:00",
+                            "2001-07-20 00:00:00", "2001-07-20 06:00:00",
+                            "2001-07-20 12:00:00"), tz = "UTC"),
+    LON = c(-60, -61, 10, 10.5, NA), LAT = c(15, 15.5, 20, 21, 21),
+    USA_WIND = c(30, 35, NA, 40, 45),
+    USA_PRES = c(1000, NA, 995, 990, 985),
+    STORM_SPEED = c(5, 5, 6, 6, 6), STORM_DIR = c(90, 90, 45, 45, 45),
+    USA_RMW = c(50, NA, 60, 65, 70),
+    stringsAsFactors = FALSE
+  )
+  tmp <- tempfile(fileext = ".nc")
+  write_obs_netcdf(raw, tmp, include_rmw = TRUE)
+  nc <- ncdf4::nc_open(tmp)
+  sids <- ncdf4::ncvar_get(nc, "sid")
+  ids <- if (is.matrix(sids)) {
+    apply(sids, 2L, paste, collapse = "")
+  } else {
+    as.vector(sids)
+  }
+  stopifnot(identical(trimws(ids), c("AL01", "AL02")))
+  stopifnot(identical(dim(ncdf4::ncvar_get(nc, "mws")), c(3L, 2L)))
+  stopifnot(is.na(ncdf4::ncvar_get(nc, "mws")[1L, 2L]))
+  stopifnot(is.na(ncdf4::ncvar_get(nc, "pres")[2L, 1L]))
+  stopifnot(is.na(ncdf4::ncvar_get(nc, "rmw")[2L, 1L]))
+  stopifnot(is.na(ncdf4::ncvar_get(nc, "lon")[3L, 2L]))
+  stopifnot(identical(as.numeric(ncdf4::ncvar_get(nc, "hour")[, 1L]),
+                      c(0, 6, NA)))
+  stopifnot(ncdf4::ncvar_get(nc, "mws")[2L, 1L] == 35)
+  ncdf4::nc_close(nc)
+  unlink(tmp)
+}
 
 cat("All helper tests passed.\n")

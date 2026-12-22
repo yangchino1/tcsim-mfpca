@@ -25,6 +25,7 @@ run_tc_sim <- function(cfg = default_config()) {
   season_end <- attr(sel, "season_end")
   log_msg(cfg, "Preparing storm tracks ...")
   tracks <- prepare_tracks(sel, cfg)
+  raw_obs <- tracks
   tracks <- apply_rmw_transform(tracks, cfg, variables)
 
   log_msg(cfg, "Imputing missing model variables if needed ...")
@@ -39,6 +40,18 @@ run_tc_sim <- function(cfg = default_config()) {
     log_msg(cfg, "No missing model values; imputation skipped.")
   }
   tracks <- filter_by_lmi(tracks, cfg)
+  if (!is.null(cfg$obs_output)) {
+    raw_obs <- raw_obs[raw_obs$USA_ATCF_ID %in% unique(tracks$USA_ATCF_ID), ,
+                       drop = FALSE]
+    if (nrow(raw_obs) == 0L) {
+      stop("The raw observation sample is empty after LMI filtering.")
+    }
+    log_msg(cfg, "Writing ", nrow(raw_obs),
+            " raw observation records (unimputed, NA where missing) to ",
+            cfg$obs_output)
+    write_obs_netcdf(raw_obs, cfg$obs_output,
+                     include_rmw = isTRUE(cfg$use_rmw))
+  }
   cfg <- resolve_pressure_fill(cfg, tracks, variables)
   cfg <- resolve_rmw_max(cfg, tracks, variables)
   if ("PRS" %in% variables) {

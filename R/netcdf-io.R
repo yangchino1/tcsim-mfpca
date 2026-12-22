@@ -118,3 +118,113 @@ write_simulation_netcdf <- function(tracks, path, variables, meta = list()) {
                           " with TCsim bt_sim.R"))
   invisible(path)
 }
+
+# Write the raw (unimputed) observation records of the modelling sample to a
+# NetCDF file with the same (record time, storm) layout as the simulation
+# output.  Nothing is imputed or filled: every gap that the imputation step
+# would have closed is written as NA.  This file supports imputation
+# diagnostics and provides the original observational basis for evaluating
+# simulated tracks.
+write_obs_netcdf <- function(raw, path, include_rmw = TRUE) {
+  if (!requireNamespace("ncdf4", quietly = TRUE)) {
+    stop("Package 'ncdf4' is required.")
+  }
+  if (!is.data.frame(raw) || nrow(raw) == 0L) {
+    stop("The raw observation table is empty.")
+  }
+  required <- c("USA_ATCF_ID", "SEASON", "ISO_TIME", "DATE", "LON", "LAT",
+                "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR")
+  missing_cols <- setdiff(required, names(raw))
+  if (length(missing_cols) > 0L) {
+    stop("The raw observation table is missing columns: ",
+         paste(missing_cols, collapse = ", "))
+  }
+  if (isTRUE(include_rmw) && !"USA_RMW" %in% names(raw)) {
+    stop("USA_RMW was requested but is not present in the raw table.")
+  }
+  raw$HOUR <- as.integer(format(raw$ISO_TIME, "%H"))
+
+  spl <- split(raw, raw$USA_ATCF_ID)
+  spl <- spl[order(names(spl))]
+  ids <- names(spl)
+  nn <- length(spl)
+  nm <- max(vapply(spl, nrow, integer(1)))
+  id_nchar <- max(nchar(ids))
+  if (!is.finite(id_nchar) || id_nchar < 1L) id_nchar <- 1L
+
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  dim_num <- ncdf4::ncdim_def("num", units = "", vals = seq_len(nn),
+                              create_dimvar = FALSE)
+  dim_rec <- ncdf4::ncdim_def("rec", units = "", vals = seq_len(nm),
+                              create_dimvar = FALSE)
+  dim_nchar <- ncdf4::ncdim_def("nchar", units = "", vals = seq_len(id_nchar),
+                                create_dimvar = FALSE)
+
+  sid <- ncdf4::ncvar_def("sid", units = "", dim = list(dim_nchar, dim_num),
+                          prec = "char", longname = "Storm ID")
+  var_specs <- list(
+    year = list(field = "SEASON", units = "years",
+                longname = "Season (year)", prec = "integer"),
+    date = list(field = "DATE", units = "days",
+                longname = "Day of year", prec = "integer"),
+    hour = list(field = "HOUR", units = "hours",
+                longname = "UTC hour of day", prec = "integer"),
+    lon = list(field = "LON", units = "degrees_east",
+               longname = "Central longitude (raw)", prec = "float"),
+    lat = list(field = "LAT", units = "degrees_north",
+               longname = "Central latitude (raw)", prec = "float"),
+    mws = list(field = "USA_WIND", units = "knots",
+               longname = "Maximum sustained wind (raw)", prec = "float"),
+    pres = list(field = "USA_PRES", units = "hPa",
+                longname = "Minimum sea level pressure (raw)", prec = "float"),
+    spd = list(field = "STORM_SPEED", units = "knots",
+               longname = "Storm translation speed (raw)", prec = "float"),
+    dir = list(field = "STORM_DIR", units = "degrees",
+               longname = "Storm translation direction (raw)", prec = "float")
+  )
+  if (isTRUE(include_rmw)) {
+    var_specs$rmw <- list(field = "USA_RMW", units = "nmile",
+                          longname = "Radius of maximum wind (raw)",
+                          prec = "float")
+  }
+
+  vars <- list(sid)
+  for (nmv in names(var_specs)) {
+    sp <- var_specs[[nmv]]
+    vars[[length(vars) + 1L]] <- ncdf4::ncvar_def(
+      name = nmv, units = sp$units, dim = list(dim_rec, dim_num),
+      prec = sp$prec, longname = sp$longname
+    )
+  }
+  names(vars) <- c("sid", names(var_specs))
+
+  nc <- ncdf4::nc_create(path, vars = vars)
+  on.exit(ncdf4::nc_close(nc), add = TRUE)
+
+  ncdf4::ncvar_put(nc, vars$sid, vals = ids)
+  for (nmv in names(var_specs)) {
+    sp <- var_specs[[nmv]]
+    if (sp$prec == "integer") {
+      arr <- array(NA_integer_, dim = c(nm, nn))
+    } else {
+      arr <- array(NA_real_, dim = c(nm, nn))
+    }
+    for (i in seq_len(nn)) {
+      d <- spl[[i]]
+      arr[seq_len(nrow(d)), i] <- d[[sp$field]]
+    }
+    ncdf4::ncvar_put(nc, vars[[nmv]], vals = arr)
+  }
+
+  ncdf4::ncatt_put(nc, 0, "title",
+                   "Raw IBTrACS observations of the MFPCA modelling sample")
+  ncdf4::ncatt_put(nc, 0, "source",
+                   "IBTrACS best-track data (HURDAT2/JTWC fields); no imputation or post-lysis filling, missing values are NA")
+  ncdf4::ncatt_put(nc, 0, "references",
+                   "Yang et al. (2021), Earth and Space Science, doi:10.1029/2021EA001748")
+  ncdf4::ncatt_put(nc, 0, "history",
+                   paste0("Created ", format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ",
+                                             tz = "UTC"),
+                          " with TCsim bt_sim.R"))
+  invisible(path)
+}

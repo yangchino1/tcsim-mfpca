@@ -12,6 +12,7 @@ default_config <- function() {
     # ---- input / output -------------------------------------------------
     input_csv = "ibtracs.since1980.list.v04r01.csv",
     output_nc = NULL,        # NULL -> output/tc_sim_<BASIN>_<resolution>h[_rmw].nc
+    obs_output = NULL,       # NULL: no raw-observation NetCDF; "auto" or a path
 
     # ---- study region and sample ---------------------------------------
     basin = "AL",            # ATCF prefix; see basin_coverage_table()
@@ -114,6 +115,16 @@ default_output_nc <- function(cfg) {
                     if (isTRUE(cfg$use_rmw)) "_rmw" else ""))
 }
 
+# Default file name for the raw (unimputed) observation records written by
+# --obs_output=auto.  The layout mirrors the simulation NetCDF so that both
+# files can be read with the same code.
+default_obs_output_nc <- function(cfg) {
+  file.path("output",
+            sprintf("tc_sim_%s_%dh%s_obs.nc", toupper(cfg$basin),
+                    as.integer(cfg$time_resolution),
+                    if (isTRUE(cfg$use_rmw)) "_rmw" else ""))
+}
+
 # Resolve the pressure policy.  With use_pressure = NULL, PRS is included only
 # when the requested sample starts at or after the basin's pressure_start;
 # otherwise PRS is omitted with a message.  With use_pressure = TRUE,
@@ -190,6 +201,11 @@ validate_config <- function(cfg) {
   }
   if (!is.null(cfg$season_end) && cfg$season_end < cfg$season_start) {
     stop("cfg$season_end must be greater than or equal to cfg$season_start.")
+  }
+  if (!is.null(cfg$obs_output) &&
+      (!is.character(cfg$obs_output) || length(cfg$obs_output) != 1L ||
+       !nzchar(cfg$obs_output))) {
+    stop("cfg$obs_output must be NULL, 'auto', or a single file path.")
   }
   if (!is.numeric(cfg$lmi_threshold) || length(cfg$lmi_threshold) != 1L) {
     stop("cfg$lmi_threshold must be a single number.")
