@@ -125,26 +125,30 @@ write_simulation_netcdf <- function(tracks, path, variables, meta = list()) {
 # would have closed is written as NA.  This file supports imputation
 # diagnostics and provides the original observational basis for evaluating
 # simulated tracks.
-write_obs_netcdf <- function(raw, path, include_rmw = TRUE) {
+write_obs_netcdf <- function(raw, path, agency = "usa", include_rmw = TRUE) {
   if (!requireNamespace("ncdf4", quietly = TRUE)) {
     stop("Package 'ncdf4' is required.")
   }
   if (!is.data.frame(raw) || nrow(raw) == 0L) {
     stop("The raw observation table is empty.")
   }
-  required <- c("USA_ATCF_ID", "SEASON", "ISO_TIME", "DATE", "LON", "LAT",
-                "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR")
+  is_cma <- identical(tolower(agency), "cma")
+  wind_field <- if (is_cma) "CMA_WIND" else "USA_WIND"
+  pres_field <- if (is_cma) "CMA_PRES" else "USA_PRES"
+  required <- c("TRACK_ID", "SEASON", "ISO_TIME", "DATE", "LON", "LAT",
+                wind_field, pres_field, "STORM_SPEED", "STORM_DIR",
+                if (is_cma) "CMA_CAT" else character())
   missing_cols <- setdiff(required, names(raw))
   if (length(missing_cols) > 0L) {
     stop("The raw observation table is missing columns: ",
          paste(missing_cols, collapse = ", "))
   }
-  if (isTRUE(include_rmw) && !"USA_RMW" %in% names(raw)) {
+  if (!is_cma && isTRUE(include_rmw) && !"USA_RMW" %in% names(raw)) {
     stop("USA_RMW was requested but is not present in the raw table.")
   }
   raw$HOUR <- as.integer(format(raw$ISO_TIME, "%H"))
 
-  spl <- split(raw, raw$USA_ATCF_ID)
+  spl <- split(raw, raw$TRACK_ID)
   spl <- spl[order(names(spl))]
   ids <- names(spl)
   nn <- length(spl)
@@ -173,16 +177,21 @@ write_obs_netcdf <- function(raw, path, include_rmw = TRUE) {
                longname = "Central longitude (raw)", prec = "float"),
     lat = list(field = "LAT", units = "degrees_north",
                longname = "Central latitude (raw)", prec = "float"),
-    mws = list(field = "USA_WIND", units = "knots",
+    mws = list(field = wind_field, units = "knots",
                longname = "Maximum sustained wind (raw)", prec = "float"),
-    pres = list(field = "USA_PRES", units = "hPa",
+    pres = list(field = pres_field, units = "hPa",
                 longname = "Minimum sea level pressure (raw)", prec = "float"),
     spd = list(field = "STORM_SPEED", units = "knots",
                longname = "Storm translation speed (raw)", prec = "float"),
     dir = list(field = "STORM_DIR", units = "degrees",
                longname = "Storm translation direction (raw)", prec = "float")
   )
-  if (isTRUE(include_rmw)) {
+  if (is_cma) {
+    var_specs$cat <- list(field = "CMA_CAT", units = "",
+                          longname = "CMA intensity category (raw)",
+                          prec = "integer")
+  }
+  if (!is_cma && isTRUE(include_rmw)) {
     var_specs$rmw <- list(field = "USA_RMW", units = "nmile",
                           longname = "Radius of maximum wind (raw)",
                           prec = "float")

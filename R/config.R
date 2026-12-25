@@ -16,6 +16,7 @@ default_config <- function() {
 
     # ---- study region and sample ---------------------------------------
     basin = "AL",            # ATCF prefix; see basin_coverage_table()
+    agency = "usa",          # data source: "usa" (HURDAT2/JTWC) or "cma" (WP only)
     season_start = 2001L,
     season_end = NULL,       # NULL uses the last available season in the file
     use_pressure = NULL,     # NULL: include PRS only if season_start >= pressure_start
@@ -107,6 +108,36 @@ basin_info <- function(basin) {
   info
 }
 
+# Resolve the data-source policy.  "usa" keeps the HURDAT2/JTWC pipeline
+# unchanged.  "cma" uses the CMA best-track fields, is defined only for the WP
+# basin, and has no RMW counterpart; its wind thresholds are derived from the
+# data (see resolve_cma_thresholds()) instead of the USA constants.
+apply_agency_policy <- function(cfg, verbose = cfg$verbose) {
+  cfg$agency <- tolower(cfg$agency)
+  if (!cfg$agency %in% c("usa", "cma")) {
+    stop("cfg$agency must be 'usa' or 'cma'.")
+  }
+  if (identical(cfg$agency, "cma")) {
+    if (!identical(toupper(cfg$basin), "WP")) {
+      if (isTRUE(verbose)) {
+        message("agency = cma is defined only for basin WP; basin set to WP.")
+      }
+      cfg$basin <- "WP"
+    }
+    if (isTRUE(cfg$use_rmw)) {
+      stop("USA_RMW has no CMA counterpart; use_rmw must be FALSE with ",
+           "agency = 'cma'.")
+    }
+    # CMA winds are reported on a 1-kt grid: round simulated MWS to the
+    # nearest integer instead of the USA 5-kt step.  The minimum wind and the
+    # segment LMI threshold are derived from the data (NULL = automatic).
+    cfg$simulation$mws_round <- 1L
+    cfg$simulation$mws_min <- NULL
+    cfg$lmi_threshold <- NULL
+  }
+  cfg
+}
+
 # File-name suffix describing the RMW pipeline: "" when RMW is not modelled,
 # "_rmw" for the default log scale, "_rmw_identity" for the raw nmile scale.
 rmw_suffix <- function(cfg) {
@@ -119,12 +150,19 @@ rmw_suffix <- function(cfg) {
          })
 }
 
+# File-name suffix describing the data source: "" for the default USA fields,
+# "_cma" for the CMA fields.
+agency_suffix <- function(cfg) {
+  if (identical(tolower(cfg$agency), "cma")) "_cma" else ""
+}
+
 # Default output file name: basin flag, temporal resolution, and the RMW
-# pipeline suffix are included.
+# pipeline suffix are included; the CMA agency adds a "_cma" marker.
 default_output_nc <- function(cfg) {
   file.path("output",
-            sprintf("tc_sim_%s_%dh%s.nc", toupper(cfg$basin),
+            sprintf("tc_sim_%s_%dh%s%s.nc", toupper(cfg$basin),
                     as.integer(cfg$time_resolution),
+                    agency_suffix(cfg),
                     rmw_suffix(cfg)))
 }
 
@@ -133,8 +171,9 @@ default_output_nc <- function(cfg) {
 # files can be read with the same code.
 default_obs_output_nc <- function(cfg) {
   file.path("output",
-            sprintf("tc_sim_%s_%dh%s_obs.nc", toupper(cfg$basin),
+            sprintf("tc_sim_%s_%dh%s%s_obs.nc", toupper(cfg$basin),
                     as.integer(cfg$time_resolution),
+                    agency_suffix(cfg),
                     if (isTRUE(cfg$use_rmw)) "_rmw" else ""))
 }
 
@@ -145,21 +184,33 @@ default_obs_output_nc <- function(cfg) {
 # included.
 apply_pressure_policy <- function(cfg, verbose = cfg$verbose) {
   cfg$basin <- toupper(cfg$basin)
-  info <- basin_info(cfg$basin)
+  is_cma <- identical(cfg$agency, "cma")
+  if (is_cma) {
+    # CMA_PRES is present from 1980 onward (the start of the input file) with
+    # year-to-year gaps; the gaps are closed by the imputation step.
+    pressure_start <- 1980L
+    source_name <- "CMA_PRES"
+    region_name <- "WP (CMA)"
+  } else {
+    info <- basin_info(cfg$basin)
+    pressure_start <- info$pressure_start
+    source_name <- "USA_PRES"
+    region_name <- info$basin
+  }
   if (is.null(cfg$use_pressure)) {
-    cfg$use_pressure <- cfg$season_start >= info$pressure_start
+    cfg$use_pressure <- cfg$season_start >= pressure_start
     if (!cfg$use_pressure && isTRUE(verbose)) {
-      message("PRS is not included: complete USA_PRES for ", info$basin,
-              " starts in ", info$pressure_start,
+      message("PRS is not included: ", source_name, " for ", region_name,
+              " starts in ", pressure_start,
               ", after season_start = ", cfg$season_start,
-              ". Set season_start >= ", info$pressure_start,
+              ". Set season_start >= ", pressure_start,
               " to include PRS, or use_pressure = FALSE to keep this period.")
     }
   } else if (isTRUE(cfg$use_pressure) &&
-             cfg$season_start < info$pressure_start) {
-    stop("Complete USA_PRES for ", info$basin, " starts in ",
-         info$pressure_start, ", but season_start = ", cfg$season_start,
-         ". Set season_start >= ", info$pressure_start,
+             cfg$season_start < pressure_start) {
+    stop(source_name, " for ", region_name, " starts in ",
+         pressure_start, ", but season_start = ", cfg$season_start,
+         ". Set season_start >= ", pressure_start,
          " or use_pressure = FALSE.")
   }
   cfg
@@ -204,6 +255,10 @@ validate_config <- function(cfg) {
   }
   if (!is.logical(cfg$use_rmw) || length(cfg$use_rmw) != 1L) {
     stop("cfg$use_rmw must be TRUE or FALSE.")
+  }
+  if (!is.character(cfg$agency) || length(cfg$agency) != 1L ||
+      !tolower(cfg$agency) %in% c("usa", "cma")) {
+    stop("cfg$agency must be 'usa' or 'cma'.")
   }
   if (!is.numeric(cfg$season_start) || length(cfg$season_start) != 1L) {
     stop("cfg$season_start must be a single year.")

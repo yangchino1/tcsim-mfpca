@@ -111,6 +111,21 @@ Rscript bt_sim.R --use_rmw=TRUE --rmw_max=auto
 Rscript bt_sim.R --use_rmw=TRUE --rmw_max=230
 ```
 
+## 数据来源（`agency`）
+
+`agency` 选择最佳路径资料的来源。默认 `usa` 使用美国来源字段（HURDAT2/JTWC，即上文各节描述的默认行为）；`agency = "cma"` 使用中国气象局（CMA）的最佳路径字段，仅适用于西北太平洋（`basin` 强制为 `WP`）：
+
+* 提取字段为 `SID`、`TRACK_TYPE`、`SEASON`、`ISO_TIME`、`LON`、`LAT`、`CMA_CAT`、`CMA_WIND`、`CMA_PRES`、`STORM_SPEED`、`STORM_DIR`；风暴标识用 `SID` 取代 `USA_ATCF_ID`。
+* 建模样本取 `TRACK_TYPE == "main"` 且生命史中 `CMA_CAT` 至少达到 2 的风暴；`CMA_CAT = 9`（级别不明）不计入该筛选。
+* CMA 风速为 2 分钟平均，单位仍是节。两个风速阈值由数据确定而非沿用美国常数：`mws_min` = 建模样本中 `CMA_WIND` 的最小值（当前样本为 15 kt）；模拟分段的 LMI 阈值 = `CMA_CAT == 2` 记录的最小风速（当前样本为 26 kt），作为"生命史达到 2 级"的风速代理。模拟风速不取 5 的倍数，按最接近整数输出（`mws_round = 1`）。
+* CMA 没有 RMW：`use_rmw = TRUE` 与 `agency = "cma"` 同用会报错。
+* `CMA_PRES` 自 1980 年（输入文件起始年）起有值，但逐年有缺测：`use_pressure` 默认在 `season_start >= 1980` 时纳入 `PRS`，缺测由插补补齐（模型变量无缺测时自动跳过插补）。
+* 默认输出文件名带 `_cma` 标记，例如 `output/tc_sim_WP_6h_cma.nc`；`--obs_output` 写出 `..._cma_obs.nc`，其中 `mws`/`pres`/`cat` 分别为 `CMA_WIND`/`CMA_PRES`/`CMA_CAT` 的原始值。
+
+```r
+Rscript bt_sim.R --agency=cma
+```
+
 ## 时间分辨率
 
 `time_resolution` 选择 3 小时或 6 小时记录，默认 6 小时。IBTrACS 的 3 小时数据主要由 6 小时源记录插值得到：位置用样条插值，风速、气压等非位置变量用线性插值；WMO 的风速和气压报告不做插值（IBTrACS v04r01 Technical Details 第 3、6 节）。因此 3 小时模拟的每条路径记录数约为 6 小时的两倍，B 样条基更大，MFPCA 和 bootstrap 计算明显更慢。只有在确实需要更高时间分辨率时才使用。3 小时数据下 MFPCA 可能提示单变量特征函数超过 1000 个，这是正常现象。
@@ -140,6 +155,9 @@ Rscript bt_sim.R --basin=WP --season_start=2002 --use_pressure=TRUE
 
 # 可选的 USA_RMW 变量
 Rscript bt_sim.R --basin=AL --use_rmw=TRUE
+
+# CMA 数据（仅 WP，生命史达到 CMA_CAT >= 2）
+Rscript bt_sim.R --agency=cma
 ```
 
 ## 命令行选项
@@ -152,6 +170,7 @@ Option 列给出的是示例值；省略某个选项时，使用 Default 列中�
 | `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw|_rmw_identity].nc` | NetCDF 输出路径 |
 | `--obs_output=auto` | `NULL`（不写出） | 纯观测 NetCDF 路径；`auto` 表示 `output/tc_sim_<BASIN>_<res>h[_rmw]_obs.nc` |
 | `--basin=AL` | `AL` | 海域前缀：`AL`、`EP`、`CP`、`WP`、`IO`、`SH` |
+| `--agency=usa` | `usa` | 数据来源：`usa`（HURDAT2/JTWC）或 `cma`（仅 WP，见"数据来源"一节） |
 | `--season_start=2001` | `2001` | 起始年份 |
 | `--season_end=2025` | `NULL`（使用最新可用年份） | 结束年份 |
 | `--use_pressure=TRUE` | `NULL`（自动判断） | 纳入/要求 `PRS`（`FALSE` 表示排除） |

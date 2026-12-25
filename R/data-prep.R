@@ -27,10 +27,17 @@ read_ibtracs <- function(path) {
 }
 
 select_track_rows <- function(bt, cfg) {
-  info <- basin_info(cfg$basin)
-  required <- c("TRACK_TYPE", "USA_ATCF_ID", "SEASON", "ISO_TIME", "LON", "LAT",
-                "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR",
-                "USA_AGENCY", if (isTRUE(cfg$use_rmw)) "USA_RMW")
+  is_cma <- identical(cfg$agency, "cma")
+  if (is_cma) {
+    required <- c("TRACK_TYPE", "SID", "BASIN", "SEASON", "ISO_TIME", "LON",
+                  "LAT", "CMA_CAT", "CMA_WIND", "CMA_PRES",
+                  "STORM_SPEED", "STORM_DIR")
+  } else {
+    info <- basin_info(cfg$basin)
+    required <- c("TRACK_TYPE", "USA_ATCF_ID", "SEASON", "ISO_TIME", "LON",
+                  "LAT", "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR",
+                  "USA_AGENCY", if (isTRUE(cfg$use_rmw)) "USA_RMW")
+  }
   missing <- setdiff(required, names(bt))
   if (length(missing) > 0L) {
     stop("The IBTrACS file is missing required columns: ",
@@ -49,47 +56,73 @@ select_track_rows <- function(bt, cfg) {
   season <- as.integer(bt$SEASON)
   hour <- as.integer(format(bt$ISO_TIME, "%H"))
   minute <- as.integer(format(bt$ISO_TIME, "%M"))
-  basin_rows <- !is.na(bt$USA_ATCF_ID) &
-    substr(bt$USA_ATCF_ID, 1L, 2L) == cfg$basin
-  season_end <- cfg$season_end %||%
-    max(season[basin_rows], na.rm = TRUE)
-  if (!is.finite(season_end)) {
-    stop("No records were found for basin ", cfg$basin, ".")
+  if (is_cma) {
+    basin_rows <- !is.na(bt$BASIN) & bt$BASIN == "WP"
+    season_end <- cfg$season_end %||%
+      max(season[basin_rows], na.rm = TRUE)
+    if (!is.finite(season_end)) {
+      stop("No WP main-track records were found for agency cma.")
+    }
+    keep <- basin_rows &
+      season >= cfg$season_start & season <= season_end &
+      hour %% cfg$time_resolution == 0L & minute == 0L
+    if (!any(keep)) {
+      stop("No main-track records were found for agency cma in ",
+           cfg$season_start, "-", season_end, ".")
+    }
+    sel_cols <- c("SID", "SEASON", "ISO_TIME", "LAT", "LON", "CMA_CAT",
+                  "CMA_WIND", "CMA_PRES", "STORM_SPEED", "STORM_DIR")
+    sel <- bt[keep, sel_cols, drop = FALSE]
+    sel$TRACK_ID <- sel$SID
+    log_msg(cfg, "agency = cma: selecting BASIN WP main-track records by SID.")
+  } else {
+    basin_rows <- !is.na(bt$USA_ATCF_ID) &
+      substr(bt$USA_ATCF_ID, 1L, 2L) == cfg$basin
+    season_end <- cfg$season_end %||%
+      max(season[basin_rows], na.rm = TRUE)
+    if (!is.finite(season_end)) {
+      stop("No records were found for basin ", cfg$basin, ".")
+    }
+    keep <- !is.na(bt$USA_ATCF_ID) &
+      substr(bt$USA_ATCF_ID, 1L, 2L) == cfg$basin &
+      season >= cfg$season_start & season <= season_end &
+      hour %% cfg$time_resolution == 0L & minute == 0L
+    if (!any(keep)) {
+      stop("No 6-hourly main-track records were found for basin ", cfg$basin,
+           " in ", cfg$season_start, "-", season_end, ".")
+    }
+    sel_cols <- c("USA_ATCF_ID", "SEASON", "ISO_TIME", "LAT", "LON",
+                  "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR",
+                  "USA_AGENCY")
+    if (isTRUE(cfg$use_rmw)) sel_cols <- c(sel_cols, "USA_RMW")
+    sel <- bt[keep, sel_cols, drop = FALSE]
+    sel$TRACK_ID <- sel$USA_ATCF_ID
+    agencies <- sort(unique(stats::na.omit(sel$USA_AGENCY)))
+    expected_agency <- trimws(strsplit(info$usa_agency, ",", fixed = TRUE)[[1L]])
+    if (!any(agencies %in% expected_agency)) {
+      stop("No USA_AGENCY value matching ", info$usa_agency,
+           " was found for basin ", info$basin,
+           "; the selected records are outside the HURDAT/JTWC coverage.")
+    }
+    log_msg(cfg, "USA_AGENCY values in selected records: ",
+            if (length(agencies)) paste(agencies, collapse = ", ") else "none",
+            " (missing agency values are retained).")
   }
-  keep <- !is.na(bt$USA_ATCF_ID) &
-    substr(bt$USA_ATCF_ID, 1L, 2L) == cfg$basin &
-    season >= cfg$season_start & season <= season_end &
-    hour %% cfg$time_resolution == 0L & minute == 0L
-  if (!any(keep)) {
-    stop("No 6-hourly main-track records were found for basin ", cfg$basin,
-         " in ", cfg$season_start, "-", season_end, ".")
-  }
-  sel_cols <- c("USA_ATCF_ID", "SEASON", "ISO_TIME", "LAT", "LON",
-                "USA_WIND", "USA_PRES", "STORM_SPEED", "STORM_DIR",
-                "USA_AGENCY")
-  if (isTRUE(cfg$use_rmw)) sel_cols <- c(sel_cols, "USA_RMW")
-  sel <- bt[keep, sel_cols, drop = FALSE]
   sel$DATE <- as.integer(format(sel$ISO_TIME, "%j"))
   rownames(sel) <- NULL
-  agencies <- sort(unique(stats::na.omit(sel$USA_AGENCY)))
-  expected_agency <- trimws(strsplit(info$usa_agency, ",", fixed = TRUE)[[1L]])
-  if (!any(agencies %in% expected_agency)) {
-    stop("No USA_AGENCY value matching ", info$usa_agency,
-         " was found for basin ", info$basin,
-         "; the selected records are outside the HURDAT/JTWC coverage.")
-  }
-  log_msg(cfg, "USA_AGENCY values in selected records: ",
-          if (length(agencies)) paste(agencies, collapse = ", ") else "none",
-          " (missing agency values are retained).")
   attr(sel, "season_end") <- season_end
   sel
 }
 
 # Return one data frame per storm, trimmed to start at the first non-missing
-# USA_WIND observation (pre-genesis records with STA < 0 are discarded).
+# wind observation (USA_WIND or CMA_WIND; pre-genesis records with STA < 0 are
+# discarded).
 prepare_tracks <- function(sel, cfg) {
-  sel <- sel[order(sel$USA_ATCF_ID, sel$ISO_TIME), , drop = FALSE]
-  spl <- split(sel, sel$USA_ATCF_ID)
+  is_cma <- identical(cfg$agency, "cma")
+  wind_field <- if (is_cma) "CMA_WIND" else "USA_WIND"
+  pres_field <- if (is_cma) "CMA_PRES" else "USA_PRES"
+  sel <- sel[order(sel$TRACK_ID, sel$ISO_TIME), , drop = FALSE]
+  spl <- split(sel, sel$TRACK_ID)
   out <- vector("list", length(spl))
   names(out) <- names(spl)
   n_no_wind <- 0L
@@ -97,7 +130,7 @@ prepare_tracks <- function(sel, cfg) {
   n_no_span <- 0L
   for (id in names(spl)) {
     d <- spl[[id]]
-    observed <- which(!is.na(d$USA_WIND))
+    observed <- which(!is.na(d[[wind_field]]))
     if (length(observed) == 0L) {
       n_no_wind <- n_no_wind + 1L
       next
@@ -120,9 +153,9 @@ prepare_tracks <- function(sel, cfg) {
     d$COS <- cos(2 * pi * d$DATE / 365)
     d$VX <- d$STORM_SPEED * sin(pi * d$STORM_DIR / 180)
     d$VY <- d$STORM_SPEED * cos(pi * d$STORM_DIR / 180)
-    d$MWS <- d$USA_WIND
-    d$PRS <- d$USA_PRES
-    d$RMW <- if ("USA_RMW" %in% names(d)) d$USA_RMW else NA_real_
+    d$MWS <- d[[wind_field]]
+    d$PRS <- d[[pres_field]]
+    d$RMW <- if (!is_cma && "USA_RMW" %in% names(d)) d$USA_RMW else NA_real_
     out[[id]] <- d
   }
   out <- Filter(Negate(is.null), out)
@@ -213,22 +246,64 @@ impute_model_variables <- function(df, variables, cfg) {
   list(data = df, n_missing = n_missing, imputed = TRUE, m = imp$m)
 }
 
-# Apply the LMI threshold to the imputed sample and report the number of
-# retained storms.
+# Apply the intensity filter to the imputed sample and report the number of
+# retained storms.  USA records keep the LMI threshold; CMA records keep only
+# storms whose life history reaches CMA_CAT >= 2 (category 9, "unknown", does
+# not count).
 filter_by_lmi <- function(df, cfg) {
-  lmi <- stats::ave(df$MWS, df$USA_ATCF_ID,
-                    FUN = function(z) max(z, na.rm = TRUE))
-  keep <- !is.na(lmi) & lmi >= cfg$lmi_threshold
-  if (any(!keep)) {
-    message("Dropped ", sum(!keep), " rows from storms with LMI < ",
-            cfg$lmi_threshold, " kt.")
+  if (identical(cfg$agency, "cma")) {
+    if (!"CMA_CAT" %in% names(df)) {
+      stop("CMA_CAT is required to filter the CMA sample.")
+    }
+    cat_max <- stats::ave(df$CMA_CAT, df$TRACK_ID, FUN = function(z) {
+      z <- z[!is.na(z) & z %in% 0:6]
+      if (length(z) == 0L) NA_real_ else max(z)
+    })
+    keep <- !is.na(cat_max) & cat_max >= 2
+    if (any(!keep)) {
+      message("Dropped ", sum(!keep), " rows from storms whose maximum ",
+              "CMA_CAT < 2 (agency = cma; category 9 treated as unknown).")
+    }
+  } else {
+    lmi <- stats::ave(df$MWS, df$TRACK_ID,
+                      FUN = function(z) max(z, na.rm = TRUE))
+    keep <- !is.na(lmi) & lmi >= cfg$lmi_threshold
+    if (any(!keep)) {
+      message("Dropped ", sum(!keep), " rows from storms with LMI < ",
+              cfg$lmi_threshold, " kt.")
+    }
   }
   out <- df[keep, , drop = FALSE]
   if (nrow(out) == 0L) {
-    stop("No storms reach the LMI threshold of ", cfg$lmi_threshold, " kt.")
+    stop("No storms reach the intensity threshold.")
   }
   rownames(out) <- NULL
   out
+}
+
+# agency = cma: derive the wind thresholds from the modelling sample.  The
+# minimum MWS is the observed minimum CMA_WIND; the segment LMI threshold is
+# the minimum wind recorded at CMA_CAT == 2, the wind proxy of "reaching
+# category 2".  NULL values are resolved automatically; user-supplied values
+# are kept.
+resolve_cma_thresholds <- function(cfg, tracks) {
+  if (!identical(cfg$agency, "cma")) return(cfg)
+  if (is.null(cfg$simulation$mws_min)) {
+    value <- floor(min(tracks$MWS, na.rm = TRUE))
+    if (!is.finite(value)) {
+      stop("No finite CMA_WIND values are available to derive mws_min.")
+    }
+    cfg$simulation$mws_min <- value
+  }
+  if (is.null(cfg$lmi_threshold)) {
+    w2 <- tracks$MWS[!is.na(tracks$CMA_CAT) & tracks$CMA_CAT == 2]
+    value <- floor(min(w2))
+    if (!is.finite(value)) {
+      stop("No CMA_CAT == 2 records are available to derive the LMI threshold.")
+    }
+    cfg$lmi_threshold <- value
+  }
+  cfg
 }
 
 # Resolve the post-lysis pressure padding value.  NULL means the maximum
@@ -279,7 +354,7 @@ resolve_rmw_max <- function(cfg, tracks, variables) {
 # set to one.
 build_padded_matrices <- function(tracks, variables, cfg) {
   cfg <- resolve_pressure_fill(cfg, tracks, variables)
-  spl <- split(tracks, tracks$USA_ATCF_ID)
+  spl <- split(tracks, tracks$TRACK_ID)
   spl <- spl[order(names(spl))]
   lengths <- vapply(spl, nrow, integer(1))
   N <- max(lengths)

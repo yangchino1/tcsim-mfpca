@@ -61,7 +61,7 @@ observed_from_config <- function(cfg) {
   variables <- resolve_variables(cfg)
   imp <- impute_model_variables(tracks, variables, cfg)
   tracks <- filter_by_lmi(imp$data, cfg)
-  spl <- split(tracks, tracks$USA_ATCF_ID)
+  spl <- split(tracks, tracks$TRACK_ID)
   lapply(spl, function(d) data.frame(LON = d$LON, LAT = d$LAT))
 }
 

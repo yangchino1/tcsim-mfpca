@@ -122,6 +122,7 @@ apply_cli_overrides <- function(cfg, cli) {
       output = { cfg$output_nc <- value; cfg },
       obs_output = { cfg$obs_output <- value; cfg },
       basin = { cfg$basin <- value; cfg },
+      agency = { cfg$agency <- tolower(value); cfg },
       season_start = { cfg$season_start <- as.integer(value); cfg },
       season_end = { cfg$season_end <- as.integer(value); cfg },
       use_pressure = { cfg$use_pressure <- as.logical(value); cfg },

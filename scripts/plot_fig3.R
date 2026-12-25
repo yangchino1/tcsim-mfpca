@@ -49,6 +49,9 @@ one_basin <- function(basin, sim_path = NULL, model_path = NULL,
   cfg <- default_config()
   cfg$basin <- basin
   cfg$time_resolution <- res_arg
+  if (!is.null(cli$agency)) {
+    cfg$agency <- tolower(cli$agency)
+  }
   if (!is.null(cli$season_start)) {
     cfg$season_start <- as.integer(cli$season_start)
   }
@@ -69,6 +72,7 @@ one_basin <- function(basin, sim_path = NULL, model_path = NULL,
   } else {
     cfg$input_csv <- resolve_path(cfg$input_csv, root_dir)
   }
+  cfg <- apply_agency_policy(cfg, verbose = FALSE)
   cfg <- apply_pressure_policy(cfg, verbose = FALSE)
   cfg <- apply_rmw_policy(cfg, verbose = FALSE)
 

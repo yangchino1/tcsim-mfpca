@@ -173,6 +173,38 @@ Rscript bt_sim.R --use_rmw=TRUE --rmw_max=auto
 Rscript bt_sim.R --use_rmw=TRUE --rmw_max=230
 ```
 
+## Data source (`agency`)
+
+`agency` selects the best-track source. The default `usa` uses the American
+fields (HURDAT2/JTWC, the behaviour described above); `agency = "cma"` uses
+the China Meteorological Administration (CMA) fields and is defined only for
+the western North Pacific (`basin` is forced to `WP`):
+
+* The extracted fields are `SID`, `TRACK_TYPE`, `SEASON`, `ISO_TIME`, `LON`,
+  `LAT`, `CMA_CAT`, `CMA_WIND`, `CMA_PRES`, `STORM_SPEED`, `STORM_DIR`; the
+  `SID` replaces `USA_ATCF_ID` as the storm identifier.
+* The modelling sample keeps `TRACK_TYPE == "main"` storms whose life history
+  reaches `CMA_CAT >= 2`; `CMA_CAT = 9` (unknown) does not count.
+* CMA winds are 2-minute means, still in knots. Two wind thresholds are
+  derived from the data instead of the American constants: `mws_min` is the
+  minimum `CMA_WIND` in the modelling sample (15 kt for the current sample),
+  and the simulated-segment LMI threshold is the minimum wind at
+  `CMA_CAT == 2` (26 kt for the current sample), the wind proxy of "reaching
+  category 2". Simulated winds are rounded to the nearest integer, not to a
+  5-kt step (`mws_round = 1`).
+* CMA has no RMW: `use_rmw = TRUE` together with `agency = "cma"` is an error.
+* `CMA_PRES` is present from 1980 (the start of the input file) with
+  year-to-year gaps: `use_pressure` defaults to including `PRS` when
+  `season_start >= 1980`, and the gaps are closed by imputation (imputation is
+  skipped automatically when the model variables are complete).
+* Default output names carry a `_cma` marker, e.g.
+  `output/tc_sim_WP_6h_cma.nc`; `--obs_output` writes `..._cma_obs.nc` whose
+  `mws`/`pres`/`cat` hold the raw `CMA_WIND`/`CMA_PRES`/`CMA_CAT`.
+
+```r
+Rscript bt_sim.R --agency=cma
+```
+
 ## Temporal resolution
 
 `time_resolution` selects 3 or 6 hourly records; the default is 6. In IBTrACS,
@@ -214,6 +246,9 @@ Rscript bt_sim.R --basin=WP --season_start=2002 --use_pressure=TRUE
 
 # Optional radius of maximum wind (USA_RMW)
 Rscript bt_sim.R --basin=AL --use_rmw=TRUE
+
+# CMA fields (WP only; life history reaches CMA_CAT >= 2)
+Rscript bt_sim.R --agency=cma
 ```
 
 ## Command-line options
@@ -228,6 +263,7 @@ default value in the Default column (which matches `default_config()` in
 | `--output=PATH` | `output/tc_sim_<BASIN>_<res>h[_rmw|_rmw_identity].nc` | NetCDF output path |
 | `--obs_output=auto` | `NULL` (not written) | Raw observation NetCDF path; `auto` uses `output/tc_sim_<BASIN>_<res>h[_rmw]_obs.nc` |
 | `--basin=AL` | `AL` | Basin prefix: `AL`, `EP`, `CP`, `WP`, `IO`, `SH` |
+| `--agency=usa` | `usa` | Data source: `usa` (HURDAT2/JTWC) or `cma` (WP only; see below) |
 | `--season_start=2001` | `2001` | First season |
 | `--season_end=2025` | `NULL` (latest available) | Last season |
 | `--use_pressure=TRUE` | `NULL` (automatic) | Include/require `PRS` (`FALSE` excludes it) |

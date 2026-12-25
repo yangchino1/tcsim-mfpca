@@ -6,6 +6,7 @@
 
 run_tc_sim <- function(cfg = default_config()) {
   validate_config(cfg)
+  cfg <- apply_agency_policy(cfg)
   if (is.null(cfg$output_nc)) cfg$output_nc <- default_output_nc(cfg)
   cfg <- apply_pressure_policy(cfg)
   cfg <- apply_rmw_policy(cfg)
@@ -20,7 +21,7 @@ run_tc_sim <- function(cfg = default_config()) {
   bt <- read_ibtracs(cfg$input_csv)
   log_msg(cfg, "Selecting basin ", cfg$basin, ", ",
           cfg$season_start, " onward; PRS = ", cfg$use_pressure,
-          ", RMW = ", cfg$use_rmw, " ...")
+          ", RMW = ", cfg$use_rmw, ", agency = ", cfg$agency, " ...")
   sel <- select_track_rows(bt, cfg)
   season_end <- attr(sel, "season_end")
   log_msg(cfg, "Preparing storm tracks ...")
@@ -40,8 +41,15 @@ run_tc_sim <- function(cfg = default_config()) {
     log_msg(cfg, "No missing model values; imputation skipped.")
   }
   tracks <- filter_by_lmi(tracks, cfg)
+  cfg <- resolve_cma_thresholds(cfg, tracks)
+  if (identical(cfg$agency, "cma")) {
+    log_msg(cfg, "CMA thresholds from data: mws_min = ",
+            cfg$simulation$mws_min, " kt (minimum CMA_WIND), LMI = ",
+            cfg$lmi_threshold, " kt (minimum wind at CMA_CAT == 2), ",
+            "mws_round = ", cfg$simulation$mws_round, " kt.")
+  }
   if (!is.null(cfg$obs_output)) {
-    raw_obs <- raw_obs[raw_obs$USA_ATCF_ID %in% unique(tracks$USA_ATCF_ID), ,
+    raw_obs <- raw_obs[raw_obs$TRACK_ID %in% unique(tracks$TRACK_ID), ,
                        drop = FALSE]
     if (nrow(raw_obs) == 0L) {
       stop("The raw observation sample is empty after LMI filtering.")
@@ -50,6 +58,7 @@ run_tc_sim <- function(cfg = default_config()) {
             " raw observation records (unimputed, NA where missing) to ",
             cfg$obs_output)
     write_obs_netcdf(raw_obs, cfg$obs_output,
+                     agency = cfg$agency,
                      include_rmw = isTRUE(cfg$use_rmw))
   }
   cfg <- resolve_pressure_fill(cfg, tracks, variables)
@@ -155,6 +164,7 @@ run_tc_sim <- function(cfg = default_config()) {
     )
     summary_lines <- c(
       paste("Input:", cfg$input_csv),
+      paste("Agency:", cfg$agency),
       paste("Basin:", cfg$basin, " Season range:", cfg$season_start, "-", season_end),
       paste("Model sample size:", n),
       paste("Maximum lifetime (6-hourly records):", N),

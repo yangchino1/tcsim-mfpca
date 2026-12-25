@@ -36,6 +36,40 @@ cfg <- default_config()
 cfg$use_rmw <- TRUE
 stopifnot(grepl("_rmw_obs\\.nc$", default_obs_output_nc(cfg)))
 
+# Data-source policy: agency.
+stopifnot(default_config()$agency == "usa")
+cfg <- default_config()
+cfg <- apply_cli_overrides(cfg, parse_cli_args("--agency=cma"))
+stopifnot(identical(cfg$agency, "cma"))
+cfg <- default_config()
+cfg$agency <- "cma"
+cfg <- apply_agency_policy(cfg, verbose = FALSE)
+stopifnot(identical(cfg$basin, "WP"))
+stopifnot(identical(cfg$simulation$mws_round, 1L))
+stopifnot(is.null(cfg$simulation$mws_min), is.null(cfg$lmi_threshold))
+cfg <- default_config()
+cfg$agency <- "cma"
+cfg$use_rmw <- TRUE
+stopifnot(inherits(try(apply_agency_policy(cfg, verbose = FALSE),
+                       silent = TRUE), "try-error"))
+cfg <- default_config()
+cfg$agency <- "cma"
+cfg$basin <- "WP"
+stopifnot(identical(agency_suffix(cfg), "_cma"))
+stopifnot(grepl("_cma\\.nc$", default_output_nc(cfg)))
+stopifnot(grepl("_cma_obs\\.nc$", default_obs_output_nc(cfg)))
+cfg <- default_config()
+cfg$agency <- "cma"
+cfg$use_pressure <- NULL
+cfg <- apply_pressure_policy(cfg, verbose = FALSE)
+stopifnot(isTRUE(cfg$use_pressure))
+cfg <- default_config()
+cfg$agency <- "cma"
+cfg$season_start <- 1979L
+cfg$use_pressure <- TRUE
+stopifnot(inherits(try(apply_pressure_policy(cfg, verbose = FALSE),
+                       silent = TRUE), "try-error"))
+
 # Basin coverage and pressure-policy helpers.
 stopifnot(basin_info("WP")$pressure_start == 2002L)
 stopifnot(basin_info("AL")$rmw_start == 2001L)
@@ -177,7 +211,7 @@ resolved <- resolve_pressure_fill(cfg, tr, "PRS")
 stopifnot(resolved$simulation$pressure_fill == 999)
 
 # After lysis, RMW is padded with the configured large radius.
-tr <- data.frame(USA_ATCF_ID = c("A", "B", "B"), SEASON = 2001L,
+tr <- data.frame(TRACK_ID = c("A", "B", "B"), SEASON = 2001L,
                  RMW = c(50, 60, 70))
 
 # Identity scale: raw values are padded with the raw fill constant.
@@ -227,7 +261,7 @@ stopifnot(resolved$simulation$rmw_max == 300)
 # layout.
 if (requireNamespace("ncdf4", quietly = TRUE)) {
   raw <- data.frame(
-    USA_ATCF_ID = c("AL01", "AL01", "AL02", "AL02", "AL02"),
+    TRACK_ID = c("AL01", "AL01", "AL02", "AL02", "AL02"),
     SEASON = rep(2001L, 5), DATE = c(200L, 200L, 201L, 201L, 201L),
     ISO_TIME = as.POSIXct(c("2001-07-19 00:00:00", "2001-07-19 06:00:00",
                             "2001-07-20 00:00:00", "2001-07-20 06:00:00",
@@ -259,6 +293,73 @@ if (requireNamespace("ncdf4", quietly = TRUE)) {
   stopifnot(ncdf4::ncvar_get(nc, "mws")[2L, 1L] == 35)
   ncdf4::nc_close(nc)
   unlink(tmp)
+
+  # CMA raw-observation output: CMA fields, category variable, no RMW.
+  raw_cma <- data.frame(
+    TRACK_ID = c("W01", "W01", "W02", "W02"),
+    SEASON = rep(2001L, 4), DATE = c(200L, 200L, 201L, 201L),
+    ISO_TIME = as.POSIXct(c("2001-07-19 00:00:00", "2001-07-19 06:00:00",
+                            "2001-07-20 00:00:00", "2001-07-20 06:00:00"),
+                          tz = "UTC"),
+    LON = c(120, 121, 130, 131), LAT = c(20, 20.5, 21, 21.5),
+    CMA_CAT = c(1L, 2L, 3L, NA), CMA_WIND = c(25, 40, 60, 65),
+    CMA_PRES = c(995, NA, 970, 965),
+    STORM_SPEED = c(5, 5, 6, 6), STORM_DIR = c(90, 90, 45, 45),
+    stringsAsFactors = FALSE
+  )
+  tmp2 <- tempfile(fileext = ".nc")
+  write_obs_netcdf(raw_cma, tmp2, agency = "cma")
+  nc2 <- ncdf4::nc_open(tmp2)
+  stopifnot(is.na(ncdf4::ncvar_get(nc2, "pres")[2L, 1L]))
+  stopifnot(ncdf4::ncvar_get(nc2, "cat")[2L, 1L] == 2L)
+  stopifnot(is.na(ncdf4::ncvar_get(nc2, "cat")[2L, 2L]))
+  stopifnot(ncdf4::ncvar_get(nc2, "mws")[1L, 1L] == 25)
+  stopifnot(!"rmw" %in% names(nc2$var))
+  ncdf4::nc_close(nc2)
+  unlink(tmp2)
 }
+
+# CMA intensity filter: keep storms reaching CMA_CAT >= 2; category 9 counts
+# as unknown and does not qualify a storm.
+cfg <- default_config()
+cfg$agency <- "cma"
+df <- data.frame(
+  TRACK_ID = c("A", "A", "B", "B", "C", "C"),
+  MWS = c(20, 40, 30, 30, 35, 35),
+  CMA_CAT = c(1, 2, 1, 1, 9, 9),
+  stringsAsFactors = FALSE
+)
+out <- filter_by_lmi(df, cfg)
+stopifnot(identical(sort(unique(out$TRACK_ID)), "A"))
+
+# CMA wind thresholds resolve from the modelling sample.
+cfg <- default_config()
+cfg$agency <- "cma"
+cfg$simulation$mws_min <- NULL
+cfg$lmi_threshold <- NULL
+tr2 <- data.frame(MWS = c(15, 30, 26, 40), CMA_CAT = c(1, 2, 2, 3))
+cfg <- resolve_cma_thresholds(cfg, tr2)
+stopifnot(cfg$simulation$mws_min == 15, cfg$lmi_threshold == 26)
+
+# CMA tracks derive MWS/PRS from the CMA fields and carry no RMW.
+cfg <- default_config()
+cfg$agency <- "cma"
+cfg$min_track_length <- 2L
+sel_cma <- data.frame(
+  TRACK_ID = c("S1", "S1"),
+  SEASON = c(2001L, 2001L),
+  ISO_TIME = as.POSIXct(c("2001-07-19 00:00:00", "2001-07-19 06:00:00"),
+                        tz = "UTC"),
+  LAT = c(20, 20.5), LON = c(120, 120.5),
+  CMA_CAT = c(1, 2), CMA_WIND = c(25, 40), CMA_PRES = c(995, 980),
+  STORM_SPEED = c(5, 5), STORM_DIR = c(90, 90),
+  DATE = c(200L, 200L),
+  stringsAsFactors = FALSE
+)
+trk <- prepare_tracks(sel_cma, cfg)
+stopifnot(identical(trk$MWS, c(25, 40)))
+stopifnot(identical(trk$PRS, c(995, 980)))
+stopifnot("RMW" %in% names(trk), all(is.na(trk$RMW)))
+stopifnot(identical(trk$TRACK_ID, c("S1", "S1")))
 
 cat("All helper tests passed.\n")
