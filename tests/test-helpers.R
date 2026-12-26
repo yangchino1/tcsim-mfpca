@@ -362,4 +362,53 @@ stopifnot(identical(trk$PRS, c(995, 980)))
 stopifnot("RMW" %in% names(trk), all(is.na(trk$RMW)))
 stopifnot(identical(trk$TRACK_ID, c("S1", "S1")))
 
+# Wind and position are never imputed: rows with missing wind/lon/lat are
+# dropped in prepare_tracks, and impute_model_variables refuses such gaps.
+cfg <- default_config()
+cfg$agency <- "cma"
+cfg$min_track_length <- 2L
+sel_drop <- data.frame(
+  TRACK_ID = c(rep("S3", 4), rep("S4", 2)),
+  SEASON = 2001L,
+  ISO_TIME = as.POSIXct(c("2001-07-19 00:00:00", "2001-07-19 06:00:00",
+                          "2001-07-19 12:00:00", "2001-07-19 18:00:00",
+                          "2001-07-20 00:00:00", "2001-07-20 06:00:00"),
+                        tz = "UTC"),
+  LAT = c(20, 20.5, NA, 21.5, 22, 22.5), LON = c(120, 120.5, 121, 121.5, 122, 122.5),
+  CMA_CAT = c(1, 2, 2, 3, 1, 2), CMA_WIND = c(25, NA, 40, 45, 30, 35),
+  CMA_PRES = c(995, 985, 980, 970, 990, 985),
+  STORM_SPEED = c(5, 5, 5, 5, 5, 5), STORM_DIR = c(90, 90, 90, 90, 90, 90),
+  DATE = c(200L, 200L, 200L, 200L, 201L, 201L),
+  stringsAsFactors = FALSE
+)
+trk_drop <- prepare_tracks(sel_drop, cfg)
+stopifnot(identical(unique(trk_drop$TRACK_ID), "S4"))
+stopifnot(identical(trk_drop$MWS, c(30, 35)))
+cfg <- default_config()
+df_na_lon <- data.frame(LON = c(1, NA), LAT = c(1, 2), MWS = c(30, 35),
+                        PRS = c(1000, 990), VX = c(1, 1), VY = c(1, 1))
+stopifnot(inherits(try(impute_model_variables(df_na_lon,
+                    c("LON", "LAT", "MWS", "PRS", "VX", "VY"), cfg),
+                    silent = TRUE), "try-error"))
+df_na_mws <- data.frame(LON = c(1, 2), LAT = c(1, 2), MWS = c(NA, 35),
+                        PRS = c(1000, 990), VX = c(1, 1), VY = c(1, 1))
+stopifnot(inherits(try(impute_model_variables(df_na_mws,
+                    c("LON", "LAT", "MWS", "PRS", "VX", "VY"), cfg),
+                    silent = TRUE), "try-error"))
+
+# Storms whose records no longer sit on the nominal time grid (internal holes
+# opened by the never-impute drop) are detected and dropped entirely.
+trk_irr <- data.frame(TRACK_ID = rep("T1", 3),
+                      ISO_TIME = as.POSIXct(c("2001-01-01 00:00:00",
+                                              "2001-01-01 06:00:00",
+                                              "2001-01-01 18:00:00"),
+                                            tz = "UTC"))
+trk_reg <- data.frame(TRACK_ID = rep("T2", 3),
+                      ISO_TIME = as.POSIXct(c("2001-01-01 00:00:00",
+                                              "2001-01-01 06:00:00",
+                                              "2001-01-01 12:00:00"),
+                                            tz = "UTC"))
+stopifnot(has_irregular_spacing(trk_irr$ISO_TIME, 6L))
+stopifnot(!has_irregular_spacing(trk_reg$ISO_TIME, 6L))
+
 cat("All helper tests passed.\n")

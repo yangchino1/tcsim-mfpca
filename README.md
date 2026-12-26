@@ -130,11 +130,12 @@ code stops and asks for a later start or `use_rmw = FALSE`.
 
 When RMW is included:
 
-* Missing RMW values are imputed together with the other numeric model
-  variables. Imputation uses `mice` with `method = "rf"`, `m` imputations
-  (default 5), and averages all completed data sets; the highest-wind and
-  pressure (when included) variables are predictors, which captures the
-  generally inverse RMW–wind relationship.
+* Missing RMW values are imputed together with the remaining model variables
+  (`PRS`, `VX`/`VY`); wind and position gaps are never imputed (see
+  "Missing-value handling" below). Imputation uses `mice` with
+  `method = "rf"`, `m` imputations (default 5), and averages all completed
+  data sets; the highest-wind and pressure (when included) variables are
+  predictors, which captures the generally inverse RMW–wind relationship.
 * After lysis, shorter tracks are padded with `rmw_fill`. By default this is
   `"last"`: each storm's final observed (or imputed) RMW is carried forward, so
   no common upper value is imposed on all storms. A fixed value in nmile (for
@@ -172,6 +173,22 @@ Rscript bt_sim.R --use_rmw=TRUE --rmw_fill=1000 --rmw_transform=log
 Rscript bt_sim.R --use_rmw=TRUE --rmw_max=auto
 Rscript bt_sim.R --use_rmw=TRUE --rmw_max=230
 ```
+
+### Missing-value handling (imputation rule)
+
+The rule is the same for every `agency`: **wind and position are never
+imputed** — records with a missing `USA_WIND` (or `CMA_WIND`), `LON`, or `LAT`
+are dropped outright during data preparation, and the program stops if such
+gaps ever reach the imputation step. Gaps in the remaining model variables
+(`PRS`, `RMW`, `VX`/`VY`) are imputed with mice (`method = "rf"`, `m`
+imputations averaged, default 5), and **only the missing cells are written**:
+observed values are unchanged by the imputation. When no model variable has
+missing values, the imputation step is skipped automatically. In the USA data
+such wind gaps occur only at the track tail, so the drop merely shortens the
+track and the equally spaced time grid is preserved; a few CMA storms have
+internal wind gaps, and dropping them opens time holes (2 storms with 18/60 h
+gaps in the current sample) — such irregularly spaced storms are dropped
+entirely, because MFPCA uses the record index as the time axis.
 
 ## Data source (`agency`)
 
@@ -465,7 +482,7 @@ The WP run with RMW included uses nine element functions (no pressure,
 `M+ = 738`, rank 445, 304 bootstrap replicates, log-scale defaults) and gives
 `d = 14`. Simulated RMW has median 29 vs 30, 90th percentile 54 vs 50, 99th
 percentile 86 vs 100 and maximum 263 vs 230 nmile (default: no upper bound;
-`rmw_max = "auto"` would cap at 230 nmile), and only 0.26% sit at the 5 nmile
+`rmw_max = "auto"` would cap at 230 nmile), and only 0.23% sit at the 5 nmile
 floor. Correlations are -0.56 (-0.65 on the log scale) against -0.57 (-0.69)
 in the observations.
 

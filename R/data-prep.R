@@ -128,6 +128,8 @@ prepare_tracks <- function(sel, cfg) {
   n_no_wind <- 0L
   n_short <- 0L
   n_no_span <- 0L
+  n_drop_na <- 0L
+  n_irregular <- 0L
   for (id in names(spl)) {
     d <- spl[[id]]
     observed <- which(!is.na(d[[wind_field]]))
@@ -136,8 +138,21 @@ prepare_tracks <- function(sel, cfg) {
       next
     }
     d <- d[observed[1L]:nrow(d), , drop = FALSE]
+    # Wind and position are never imputed: rows with missing wind, longitude
+    # or latitude are dropped outright for every agency.  Only the remaining
+    # gaps (PRS, RMW, VX/VY) are closed by imputation.
+    drop_na <- is.na(d[[wind_field]]) | is.na(d$LON) | is.na(d$LAT)
+    n_drop_na <- n_drop_na + sum(drop_na)
+    d <- d[!drop_na, , drop = FALSE]
     if (nrow(d) < cfg$min_track_length) {
       n_short <- n_short + 1L
+      next
+    }
+    # Storms whose records no longer sit on the nominal time grid (internal
+    # holes opened by the row drop above) are dropped entirely, because MFPCA
+    # uses the record index as the time axis.
+    if (has_irregular_spacing(d$ISO_TIME, cfg$time_resolution)) {
+      n_irregular <- n_irregular + 1L
       next
     }
     t0 <- d$ISO_TIME[1L]
@@ -162,13 +177,26 @@ prepare_tracks <- function(sel, cfg) {
   if (length(out) == 0L) {
     stop("No storms remain after trimming tracks to the first observed wind.")
   }
-  if (n_no_wind + n_short + n_no_span > 0L) {
+  if (n_no_wind + n_short + n_no_span + n_drop_na + n_irregular > 0L) {
     message("Dropped storms before imputation: no wind (", n_no_wind,
-            "), too short (", n_short, "), zero time span (", n_no_span, ").")
+            "), too short (", n_short, "), zero time span (", n_no_span,
+            "), irregular spacing (", n_irregular,
+            "). Dropped records with missing wind/lon/lat: ", n_drop_na, ".")
   }
   combined <- do.call(rbind, out)
   rownames(combined) <- NULL
   combined
+}
+
+# Does one storm's remaining records keep the nominal time spacing?  Dropping
+# rows with missing wind/position can open time holes inside a track (USA gaps
+# occur only at the track tail, so USA spacing stays regular; a few CMA storms
+# have internal gaps).  Such storms are dropped entirely in prepare_tracks()
+# because MFPCA uses the record index as the time axis.
+has_irregular_spacing <- function(t, res) {
+  if (length(t) < 2L) return(FALSE)
+  dt <- as.numeric(difftime(t[-1L], t[-length(t)], units = "hours"))
+  any(dt != res)
 }
 
 # Apply the configured scale to RMW before imputation and MFPCA.  With
@@ -183,11 +211,25 @@ apply_rmw_transform <- function(df, cfg, variables) {
   df
 }
 
-# Random-forest multiple imputation of the numeric model variables.  Identifiers,
-# season labels and time are never imputed; they are used only as predictors.
-# All m completed data sets are used by averaging their imputed values; the
-# procedure is skipped when there is nothing to impute.
+# Random-forest multiple imputation of the numeric model variables.  Wind and
+# position (MWS, LON, LAT) are never imputed: rows with such gaps are dropped
+# in prepare_tracks(), and this function refuses to run if any survive.  The
+# remaining gaps (PRS, RMW, VX, VY) are filled only at the missing cells;
+# observed values are never modified.  Identifiers, season labels and time are
+# never imputed and are used only as predictors.  All m completed data sets
+# are used by averaging their imputed values; the procedure is skipped when
+# there is nothing to impute.
 impute_model_variables <- function(df, variables, cfg) {
+  for (nm in c("MWS", "LON", "LAT")) {
+    if (nm %in% names(df) && anyNA(df[[nm]])) {
+      stop("Rows with missing ", nm, " must be dropped in prepare_tracks(); ",
+           nm, " is never imputed.")
+    }
+  }
+  # LON/LAT/MWS stay in this candidate list only to keep the historical column
+  # order of the imputation data frame, so that the seeded mice random-forest
+  # stream remains reproducible across versions; the guard above guarantees
+  # they contain no missing values here.
   targets <- intersect(intersect(c("LON", "LAT", "MWS", "PRS", "RMW", "VX", "VY"),
                                  variables), names(df))
   if (length(targets) == 0L) {
