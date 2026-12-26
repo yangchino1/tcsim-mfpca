@@ -66,7 +66,7 @@ output/               生成的模拟结果和诊断文件（不纳入版本管�
 
 ## 海域覆盖范围
 
-只支持美国 HURDAT2 和 JTWC 最佳路径资料合并覆盖的海域。海域由 `USA_ATCF_ID` 的前两个字母选择（即 IBTrACS 的 ATCF 标识符）；代码用 IBTrACS 中的 `USA_AGENCY` 值核对所请求的海域是否属于这一覆盖范围。
+默认使用美国 HURDAT2 和 JTWC 最佳路径资料合并覆盖的海域。海域由 `USA_ATCF_ID` 的前两个字母选择（即 IBTrACS 的 ATCF 标识符）；代码用 IBTrACS 中的 `USA_AGENCY` 值核对所请求的海域是否属于这一覆盖范围。下表只描述美国资料的覆盖。此外，`agency = "cma"` 支持中国气象局（CMA）的西北太平洋最佳路径字段（见下文"数据来源"）：CMA 记录按 `BASIN == "WP"` 选取、以 `SID` 为风暴标识。
 
 | 海域 | ATCF 前缀 | IBTrACS 中的美国资料 | `USA_AGENCY` 取值 | 完整 `USA_PRES` 起始年 | `USA_RMW` 起始年 |
 |---|---|---|---|---|---|
@@ -77,7 +77,7 @@ output/               生成的模拟结果和诊断文件（不纳入版本管�
 | 北印度洋 | `IO` | JTWC | `jtwc_io` | 2002 | 2001 |
 | 南半球 | `SH` | JTWC | `jtwc_sh` | 2002 | 2002 |
 
-`USA_PRES` 完整覆盖的起始年取自 v04r01 文件（6 小时 main-track 记录，2025 年 4 月版本）。不在此表内的海域（例如 `SL`）会被拒绝。IBTrACS 中个别片段的 `USA_AGENCY` 可能是 `atcf` 或 `cphc`，这些仍属于美国来源，代码予以保留。3 小时插值记录的 `USA_AGENCY` 常有缺测，因此代码不会因为该字段缺失而删除记录；海域选择仍按 ATCF 前缀进行。
+`agency = "usa"` 时，`USA_PRES` 完整覆盖的起始年取自 v04r01 文件（6 小时 main-track 记录，2025 年 4 月版本），不在此表内的海域（例如 `SL`）会被拒绝。IBTrACS 中个别片段的 `USA_AGENCY` 可能是 `atcf` 或 `cphc`，这些仍属于美国来源，代码予以保留。3 小时插值记录的 `USA_AGENCY` 常有缺测，因此代码不会因为该字段缺失而删除记录；海域选择仍按 ATCF 前缀进行。
 
 ### 气压（`PRS`）策略
 
@@ -88,6 +88,8 @@ output/               生成的模拟结果和诊断文件（不纳入版本管�
 * `use_pressure = FALSE`：不纳入 `PRS`。
 
 因此，默认情况下 AL 从 2001 年开始的模拟包含气压，而 WP 从 2001 年开始的模拟有 8 个要素函数、不含气压。若要在 WP 中加入气压，应使用 `--season_start=2002`（或更晚）并设置 `--use_pressure=TRUE`。
+
+`agency = "cma"` 时，`CMA_PRES` 自 1980 年起有值、逐年缺测由插补补齐，`season_start >= 1980` 即纳入 `PRS`（见下文"数据来源"）。
 
 ### 最大风速半径（`RMW`）策略
 
@@ -262,12 +264,12 @@ Rscript scripts/plot_fig3.R --basin=AL --use_rmw=TRUE --rmw_transform=identity
 本实现遵循论文的模型，但把以下选择明确化、可配置化：
 
 * **资料版本和时段。** 代码默认使用 IBTrACS v04r01（截至 2025 年），从 2001 年开始；论文使用的是 AL 1980–2019、WP 1980–2018。所有时段均可配置。
-* **海域覆盖。** 只接受上表中 HURDAT2/JTWC 覆盖的海域。
+* **海域覆盖。** `agency = "usa"` 只接受上表中 HURDAT2/JTWC 覆盖的海域；`agency = "cma"` 按 CMA 字段选取 WP 海域。
 * **气压可用性。** 只有当所请求的时段不早于该海域完整气压起始年时才纳入 `PRS`，否则不纳入。论文对 AL 使用气压，对 WP 不使用气压。
 * **时间分辨率。** 同时支持 6 小时（默认）和插值的 3 小时记录。论文使用 6 小时数据。
 * **最大风速半径。** `USA_RMW` 为可选的 MFPCA 变量，默认不启用。启用时，缺测通过多重插补并取全部 mice 插补结果的平均；消亡后默认按每条风暴最后一条 RMW 填充（`rmw_fill = "last"`），也可指定固定半径。RMW 流程默认在对数尺度运行（`rmw_transform = "log"`，`"identity"` 为原始尺度），模拟 RMW 以整数输出，下限为 `rmw_min`（5 海里）；默认不设上限（`rmw_max = NULL`），可选 `"auto"`（海域最大值）或固定海里数值。
-* **LMI 阈值。** 论文文字中的阈值是 34 kt，代码使用 35 kt，因为美国风速和模拟 MWS 都是 5 kt 的倍数；`lmi_threshold` 可配置。
-* **消亡后气压。** 默认使用该海域建模样本中插补后的 `USA_PRES` 最大值，可通过 `pressure_fill`（或 `--pressure_fill`）覆盖。论文使用 Knaff–Zehr 风压关系得到的 1021.36 hPa。当前样本的各海域最大值为 AL 1024、EP 1021、CP 1018、WP/IO/SH 1014 hPa。
+* **LMI 阈值。** 论文文字中的阈值是 34 kt，代码使用 35 kt，因为美国风速和模拟 MWS 都是 5 kt 的倍数；`lmi_threshold` 可配置。`agency = "cma"` 时该阈值为建模样本中 `CMA_CAT == 2` 的最小风速（当前样本 34 kt），模拟风速取整而非 5 的倍数。
+* **消亡后气压。** 默认使用该海域建模样本中插补后的 `USA_PRES` 最大值，可通过 `pressure_fill`（或 `--pressure_fill`）覆盖。论文使用 Knaff–Zehr 风压关系得到的 1021.36 hPa。当前样本的各海域最大值为 AL 1024、EP 1021、CP 1018、WP/IO/SH 1014 hPa。（`agency = "cma"` 改为该海域插补后的 `CMA_PRES` 最大值。）
 * **发生模型样本。** 年频次由同一个经过 LMI 过滤的路径样本计算，并包含零风暴年份。
 * **日期后处理。** 论文指出反三角函数得到的日期不必严格规则；本实现默认将其规则化为规则时间步。设置 `regularize_dates = FALSE` 可保留原始反三角函数日期。
 * **Ladle 实现。** 在计算 bootstrap 子空间重叠前，将 MFPCA 特征向量从系数空间转换为函数空间正交坐标；默认 `p = "rank"`（非零协方差特征值个数），bootstrap 使用有放回抽样。bootstrap 样本量为 `floor(n / 2)`，与 Luo and Li (2016) 一致。这是针对 MFPCA 的具体实现，并非补充材料中多方法 `ladle()` 函数的复制。

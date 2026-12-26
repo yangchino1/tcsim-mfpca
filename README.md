@@ -83,10 +83,14 @@ output/               generated simulations and diagnostics (not tracked)
 
 ## Basin coverage
 
-Only the combined coverage of the USA HURDAT2 and JTWC best-track archives is
-supported. The basin is selected by the first two letters of `USA_ATCF_ID`
-(the IBTrACS ATCF identifier); the `USA_AGENCY` values in IBTrACS are used to
-verify that a basin belongs to this coverage.
+By default, the pipeline uses the combined coverage of the USA HURDAT2 and JTWC
+best-track archives. The basin is selected by the first two letters of
+`USA_ATCF_ID` (the IBTrACS ATCF identifier), and the `USA_AGENCY` values in
+IBTrACS are used to verify that a basin belongs to this coverage. The table
+below describes this USA coverage only. In addition, `agency = "cma"` supports
+the CMA best-track fields for the western North Pacific (see
+"Data source (`agency`)" below): CMA records are selected by `BASIN == "WP"`
+and identified by `SID`.
 
 | Basin | ATCF prefix | USA archives in IBTrACS | `USA_AGENCY` values | Complete `USA_PRES` from | `USA_RMW` from |
 |---|---|---|---|---|---|
@@ -97,12 +101,13 @@ verify that a basin belongs to this coverage.
 | North Indian Ocean | `IO` | JTWC | `jtwc_io` | 2002 | 2001 |
 | Southern Hemisphere | `SH` | JTWC | `jtwc_sh` | 2002 | 2002 |
 
-The first season with complete `USA_PRES` coverage is taken from the v04r01
-file (6-hourly main-track records, issue of April 2025). Basins outside this
-table (for example `SL`) are rejected. In IBTrACS, `USA_AGENCY` can be `atcf`
-or `cphc` on some individual segments; these are USA sources and are retained.
-Interpolated 3-hourly records often have missing `USA_AGENCY`, so the code does
-not drop records on missing agency values; selection is by the ATCF prefix.
+For `agency = "usa"`, the first season with complete `USA_PRES` coverage is
+taken from the v04r01 file (6-hourly main-track records, issue of April 2025),
+and basins outside this table (for example `SL`) are rejected. In IBTrACS,
+`USA_AGENCY` can be `atcf` or `cphc` on some individual segments; these are USA
+sources and are retained. Interpolated 3-hourly records often have missing
+`USA_AGENCY`, so the code does not drop records on missing agency values;
+selection is by the ATCF prefix.
 
 ### Pressure (`PRS`) policy
 
@@ -114,6 +119,10 @@ not drop records on missing agency values; selection is by the ATCF prefix.
 * `use_pressure = TRUE`: require `season_start >= pressure_start`; an earlier
   start is an error.
 * `use_pressure = FALSE`: never include `PRS`.
+
+With `agency = "cma"`, `CMA_PRES` is available from 1980 with year-to-year gaps
+that are closed by imputation; `PRS` is then included whenever
+`season_start >= 1980` (see "Data source (`agency`)").
 
 Thus the default AL run from 2001 includes pressure, while the default WP run
 from 2001 has eight element functions and no pressure. To include WP pressure,
@@ -401,7 +410,9 @@ choices explicit and configurable:
 * **Data version and period.** The code uses IBTrACS v04r01 (through 2025) by
   default and starts in 2001; the paper used 1980–2019 for AL and 1980–2018 for
   WP. All periods are configurable.
-* **Basin coverage.** Only the HURDAT2/JTWC basins listed above are accepted.
+* **Basin coverage.** For `agency = "usa"`, only the HURDAT2/JTWC basins listed
+  above are accepted; `agency = "cma"` selects the WP basin from the CMA
+  fields.
 * **Pressure availability.** `PRS` is included only when the requested period
   starts at or after the basin's complete-pressure start; otherwise it is
   omitted. The paper used pressure for AL and excluded it for WP.
@@ -417,12 +428,15 @@ choices explicit and configurable:
   (`rmw_max = NULL`), with `"auto"` and fixed nmile caps available.
 * **LMI threshold.** The text threshold of 34 kt is implemented as 35 kt because
   USA winds and simulated MWS are multiples of 5 kt; `lmi_threshold` is
-  configurable.
+  configurable. For `agency = "cma"`, the threshold is the minimum wind at
+  `CMA_CAT == 2` in the modelling sample (34 kt for the current sample), and
+  simulated winds are rounded to the nearest integer.
 * **Post-lysis pressure.** Pressure after lysis is, by default, the maximum
   imputed `USA_PRES` in the basin's modelling sample; it can be overridden with
   `pressure_fill` (or `--pressure_fill`). The paper used 1021.36 hPa from the
   Knaff–Zehr wind–pressure relationship. For the current samples, the basin
-  maxima are AL 1024, EP 1021, CP 1018 and WP/IO/SH 1014 hPa.
+  maxima are AL 1024, EP 1021, CP 1018 and WP/IO/SH 1014 hPa. (`agency = "cma"`
+  uses the maximum imputed `CMA_PRES` instead.)
 * **Occurrence sample.** Annual counts are computed from the same LMI-filtered
   track sample and include zero-count seasons.
 * **Date post-processing.** The paper notes that inverse-trigonometric dates
